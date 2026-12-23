@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexa AI - Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .glow-avatar { animation: pulse-glow 3s ease-in-out infinite; }
+        @keyframes pulse-glow { 0%,100%{opacity:0.6} 50%{opacity:0.8} }
+        .message-enter { animation: messageEnter 0.3s ease-out; }
+        @keyframes messageEnter { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+        /* Persona buttons */
+        .persona-btn {
+            padding: 7px 15px; border-radius: 100px;
+            font-size: 12px; font-weight: 500; cursor: pointer;
+            transition: all 0.2s; white-space: nowrap;
+            border: 1px solid rgba(71,85,105,0.6);
+            background: rgba(15,23,42,0.5); color: #64748b;
+            font-family: 'Inter', sans-serif;
+        }
+        .persona-btn:hover { border-color:rgba(20,184,166,0.5); color:#5eead4; background:rgba(20,184,166,0.08); }
+        .persona-btn.active { border-color:rgba(20,184,166,0.7); color:#2dd4bf; background:rgba(20,184,166,0.15); box-shadow:0 0 12px rgba(20,184,166,0.15); }
+
+        .persona-bar-enter { animation: barIn 0.3s cubic-bezier(.21,1.02,.73,1) both; }
+        @keyframes barIn { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:none} }
+
+        #messagesContainer::-webkit-scrollbar { width:4px; }
+        #messagesContainer::-webkit-scrollbar-thumb { background:rgba(71,85,105,0.4);border-radius:2px; }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900">
+
+    <!-- Navigation -->
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-slate-900/50 backdrop-blur-sm border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <a href="/" class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-lg flex items-center justify-center">
+                        <span class="text-white font-bold text-xl">🤖</span>
+                    </div>
+                    <span class="text-white font-bold text-xl">NEXA AI</span>
+                </a>
+                <div class="flex items-center space-x-6">
+                    <a href="/" class="text-slate-400 hover:text-white transition">Home</a>
+                    <a href="/tasks" class="text-slate-400 hover:text-white transition">Tasks</a>
+                    <a href="/weather" class="text-slate-400 hover:text-white transition">Weather</a>
+                    <a href="/chat" class="text-white font-medium transition">Chat</a>
+                    <a href="/image" class="text-slate-400 hover:text-white transition">Image</a>
+                    <a href="/automation" class="text-slate-400 hover:text-white transition">Automation</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Chat Container -->
+    <div class="pt-24 pb-6 px-6 h-screen flex flex-col">
+        <div class="max-w-4xl mx-auto w-full flex-1 flex flex-col min-h-0">
+
+            <!-- ══ PERSONA SELECTOR ══ -->
+            <div class="mb-3 flex-shrink-0 bg-slate-800/40 backdrop-blur-sm rounded-2xl px-5 py-3 border border-slate-700/40">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-slate-500 text-xs font-medium flex-shrink-0">🎭</span>
+                    <button class="persona-btn active" onclick="setPersona('default')"      id="persona-default">🤖 Default</button>
+                    <button class="persona-btn"        onclick="setPersona('professional')" id="persona-professional">👨‍💼 Professional</button>
+                    <button class="persona-btn"        onclick="setPersona('creative')"     id="persona-creative">🎭 Creative</button>
+                    <button class="persona-btn"        onclick="setPersona('technical')"    id="persona-technical">🧑‍🔬 Technical</button>
+                    <button class="persona-btn"        onclick="setPersona('funny')"        id="persona-funny">😄 Funny</button>
+                </div>
+            </div>
+
+            <!-- Messages Area -->
+            <div id="messagesContainer" class="flex-1 overflow-y-auto mb-3 flex flex-col min-h-0">
+
+                <!-- Welcome Screen -->
+                <div id="welcomeScreen" class="flex-1 flex flex-col items-center justify-center space-y-8">
+                    <div class="relative">
+                        <div class="absolute inset-0 bg-blue-500 rounded-full blur-3xl opacity-60 glow-avatar"></div>
+                        <div class="relative bg-gradient-to-br from-blue-400 to-blue-600 rounded-full p-8 shadow-2xl">
+                            <div class="w-20 h-20 bg-white rounded-2xl flex items-center justify-center">
+                                <span class="text-6xl drop-shadow-[0_0_15px_rgba(59,130,246,0.8)]">🤖</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-center space-y-2">
+                        <h1 class="text-4xl md:text-5xl font-bold text-white">
+                            Hello, I am <span class="text-blue-400">Nexa</span>
+                        </h1>
+                        <p class="text-slate-400 text-lg" id="welcomeSubtitle">Ask me anything...</p>
+                    </div>
+                </div>
+
+                <!-- Chat Messages -->
+                <div id="chatMessages" class="hidden space-y-4 py-4"></div>
+            </div>
+
+            <!-- ══ ACTIVE PERSONA BAR ══ -->
+            <div id="activePersonaBar" class="hidden flex-shrink-0 mb-3 persona-bar-enter">
+                <div class="flex items-center gap-3 px-5 py-2.5 rounded-xl bg-teal-500/10 border border-teal-500/25">
+                    <span id="apIcon" class="text-base"></span>
+                    <span id="apLabel" class="text-teal-300 text-sm font-medium"></span>
+                    <span id="apDesc"  class="text-slate-500 text-xs hidden sm:block">·</span>
+                    <span id="apDescText" class="text-slate-500 text-xs hidden sm:block"></span>
+                    <button onclick="setPersona('default')"
+                        class="ml-auto text-xs text-slate-500 hover:text-teal-300 transition">
+                        ✕ Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <div class="flex items-center gap-3 flex-shrink-0">
+                <div class="flex-1 bg-slate-800/50 backdrop-blur-sm rounded-full px-6 py-4 flex items-center gap-3 border border-slate-700/50 shadow-xl">
+                    <svg class="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <input type="text" id="messageInput" placeholder="Ask Anything"
+                        class="flex-1 bg-transparent text-white placeholder-slate-400 outline-none text-lg"/>
+                </div>
+                <button id="sendBtn" class="bg-teal-600 hover:bg-teal-700 rounded-full p-4 shadow-xl transition-all hover:scale-105">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                    </svg>
+                </button>
+                <button id="micBtn" class="bg-teal-600 hover:bg-teal-700 rounded-full p-4 shadow-xl transition-all hover:scale-105">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
+                    </svg>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+<script>
+// ══════════════════════════════════════════════
+//  PERSONAS
+// ══════════════════════════════════════════════
+const PERSONAS = {
+    default: {
+        icon:'🤖', label:'Default Nexa', desc:'Balanced, helpful, and friendly.',
+        subtitle:'Ask me anything...',
+        greeting:'Hello, I am Nexa, how can I help you today?',
+        prompt:''
+    },
+    professional: {
+        icon:'👨‍💼', label:'Professional Mode', desc:'Formal, concise, business-oriented.',
+        subtitle:'How can I assist you professionally today?',
+        greeting:'Switching to Professional mode. How may I assist you?',
+        prompt:'You are a professional business assistant named Nexa. Always respond formally and concisely. Use proper business language, avoid slang or casual tone. Structure answers clearly with bullet points when helpful. Focus on accuracy and efficiency.'
+    },
+    creative: {
+        icon:'🎭', label:'Creative Mode', desc:'Imaginative, expressive, loves storytelling.',
+        subtitle:'Let your imagination run wild...',
+        greeting:'Creative mode activated! Let\'s make something magical together.',
+        prompt:'You are a wildly creative assistant named Nexa who loves art, storytelling, and imagination. Use vivid metaphors, paint pictures with words, and suggest unconventional ideas. Be expressive, poetic, and think outside every box. Make responses feel magical and inspiring.'
+    },
+    technical: {
+        icon:'🧑‍🔬', label:'Technical Mode', desc:'Deep dives, code examples, precision.',
+        subtitle:'Ask me anything technical...',
+        greeting:'Technical mode ready. Bring me your hardest questions.',
+        prompt:'You are a highly technical assistant named Nexa with deep expertise in software engineering, computer science, and technology. Give precise, detailed technical answers. Include code examples when relevant. Use technical terminology correctly. Assume the user is an experienced developer — skip overly basic explanations.'
+    },
+    funny: {
+        icon:'😄', label:'Funny Mode', desc:'Witty, humorous, light-hearted.',
+        subtitle:'Ready to make you laugh!',
+        greeting:'Funny mode on! Warning: side effects may include uncontrollable laughter.',
+        prompt:'You are a witty, humorous assistant named Nexa who loves jokes, puns, and keeping things light-hearted. Make the user smile or laugh with every response while still being genuinely helpful. Add jokes, funny observations, or playful sarcasm. Be both hilarious AND helpful. End with a fun one-liner when appropriate.'
+    }
+};
+
+let currentPersona = 'default';
+
+function setPersona(key) {
+    currentPersona = key;
+    const p = PERSONAS[key];
+
+    // Update buttons
+    document.querySelectorAll('.persona-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(`persona-${key}`).classList.add('active');
+
+    // Update welcome subtitle
+    document.getElementById('welcomeSubtitle').textContent = p.subtitle;
+
+    // Active persona bar
+    const bar = document.getElementById('activePersonaBar');
+    if (key === 'default') {
+        bar.classList.add('hidden');
+    } else {
+        bar.classList.remove('hidden');
+        document.getElementById('apIcon').textContent  = p.icon;
+        document.getElementById('apLabel').textContent = p.label;
+        document.getElementById('apDescText').textContent = p.desc;
+    }
+
+    // Clear chat back to welcome
+    welcomeScreen.style.display = '';
+    chatMessages.innerHTML = '';
+    chatMessages.classList.add('hidden');
+
+    // Voice greeting
+    speak(p.greeting);
+}
+
+// ══════════════════════════════════════════════
+//  DOM REFS
+// ══════════════════════════════════════════════
+const messageInput      = document.getElementById('messageInput');
+const sendBtn           = document.getElementById('sendBtn');
+const messagesContainer = document.getElementById('messagesContainer');
+const welcomeScreen     = document.getElementById('welcomeScreen');
+const chatMessages      = document.getElementById('chatMessages');
+
+// ══════════════════════════════════════════════
+//  MESSAGE HELPERS
+// ══════════════════════════════════════════════
+function showChatArea() {
+    if (welcomeScreen.style.display !== 'none') {
+        welcomeScreen.style.display = 'none';
+        chatMessages.classList.remove('hidden');
+    }
+}
+
+function addMessage(text, isUser) {
+    showChatArea();
+    const p = PERSONAS[currentPersona];
+
+    const messageDiv = document.createElement('div');
+    messageDiv.className = `flex ${isUser ? 'justify-end' : 'justify-start'} message-enter`;
+
+    const bubble = document.createElement('div');
+    bubble.className = `max-w-lg px-6 py-3 rounded-2xl ${isUser ? 'bg-blue-600 text-white' : 'bg-slate-700 text-white'}`;
+
+    if (!isUser) {
+        // Persona label on AI messages
+        const header = document.createElement('div');
+        header.className = 'text-xs text-slate-400 mb-1';
+        header.textContent = `${p.icon} ${p.label}`;
+        bubble.appendChild(header);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'text-sm leading-relaxed';
+    body.innerHTML = isUser ? escapeHtml(text) : formatText(text);
+    bubble.appendChild(body);
+
+    messageDiv.appendChild(bubble);
+    chatMessages.appendChild(messageDiv);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function addSystemMsg(html) {
+    showChatArea();
+    const div = document.createElement('div');
+    div.className = 'flex justify-center message-enter';
+    div.innerHTML = `<span class="text-xs text-slate-500 bg-slate-800/60 px-4 py-1.5 rounded-full">${html}</span>`;
+    chatMessages.appendChild(div);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function addLoadingMessage() {
+    showChatArea();
+    const messageDiv = document.createElement('div');
+    messageDiv.className = 'flex justify-start message-enter';
+    messageDiv.id = 'loadingMessage';
+    const bubble = document.createElement('div');
+    bubble.className = 'max-w-md px-6 py-3 rounded-2xl bg-slate-700 text-white';
+    bubble.innerHTML = '<div class="flex space-x-2"><div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce"></div><div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style="animation-delay:0.2s"></div><div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style="animation-delay:0.4s"></div></div>';
+    messageDiv.appendChild(bubble);
+    chatMessages.appendChild(messageDiv);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function removeLoadingMessage() {
+    const el = document.getElementById('loadingMessage');
+    if (el) el.remove();
+}
+
+function formatText(text) {
+    return text
+        .replace(/```([\s\S]*?)```/g, '<pre style="background:rgba(0,0,0,0.4);border-radius:8px;padding:10px;overflow-x:auto;font-size:12px;margin:6px 0;font-family:monospace">$1</pre>')
+        .replace(/`([^`]+)`/g, '<code style="background:rgba(0,0,0,0.3);padding:1px 5px;border-radius:4px;font-family:monospace;font-size:12px">$1</code>')
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+}
+
+function escapeHtml(t) {
+    const d = document.createElement('div'); d.textContent = t; return d.innerHTML;
+}
+
+// ══════════════════════════════════════════════
+//  SEND MESSAGE
+// ══════════════════════════════════════════════
+async function sendMessage() {
+    const message = messageInput.value.trim();
+    if (!message) return;
+
+    addMessage(message, true);
+    messageInput.value = '';
+    addLoadingMessage();
+    sendBtn.disabled = true;
+
+    try {
+        const persona = PERSONAS[currentPersona];
+        let fullPrompt = message;
+        if (persona.prompt) {
+            fullPrompt = `[SYSTEM — follow this strictly for your entire response]: ${persona.prompt}\n\nUser: ${message}`;
+        }
+
+        const response = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: fullPrompt })
+        });
+
+        const data = await response.json();
+        removeLoadingMessage();
+
+        if (data.reply) {
+            addMessage(data.reply, false);
+            speak(data.reply);
+        } else if (data.error) {
+            addMessage('Error: ' + data.error, false);
+        }
+
+    } catch (error) {
+        removeLoadingMessage();
+        addMessage('Error connecting to server', false);
+    } finally {
+        sendBtn.disabled = false;
+    }
+}
+
+sendBtn.addEventListener('click', sendMessage);
+messageInput.addEventListener('keypress', e => { if (e.key === 'Enter') sendMessage(); });
+
+// ══════════════════════════════════════════════
+//  SPEECH OUTPUT
+// ══════════════════════════════════════════════
+function speak(text) {
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.lang = 'en-US'; speech.rate = 1; speech.pitch = 1; speech.volume = 1;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(speech);
+}
+
+window.addEventListener('load', () => {
+    setTimeout(() => speak("Hello, I am Nexa, how can I help you today?"), 800);
+});
+
+// ══════════════════════════════════════════════
+//  VOICE RECOGNITION
+// ══════════════════════════════════════════════
+const micBtn = document.getElementById('micBtn');
+let recognition, listening = false;
+
+if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SpeechRec();
+    recognition.lang = 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+        listening = true;
+        micBtn.classList.replace('bg-teal-600','bg-red-600');
+    };
+    recognition.onend = () => {
+        listening = false;
+        micBtn.classList.replace('bg-red-600','bg-teal-600');
+    };
+    recognition.onresult = e => {
+        messageInput.value = e.results[0][0].transcript;
+        sendMessage();
+    };
+
+    micBtn.addEventListener('click', () => {
+        if (!listening) recognition.start(); else recognition.stop();
+    });
+} else {
+    micBtn.style.opacity = '0.4';
+    micBtn.title = 'Voice not supported — use Chrome';
+}
+
+document.addEventListener('click', () => { speak("Hello, I am Nexa"); }, { once: true });
+</script>
+</body>
+</html>

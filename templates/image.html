@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexa AI - Image Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+
+        /* Gallery grid */
+        .gallery-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 16px;
+        }
+
+        /* Gallery card */
+        .gallery-card {
+            background: rgba(30,41,59,0.6);
+            border: 1px solid rgba(71,85,105,0.4);
+            border-radius: 16px;
+            overflow: hidden;
+            transition: all 0.2s;
+            position: relative;
+            animation: cardIn 0.35s ease both;
+        }
+        .gallery-card:hover {
+            border-color: rgba(236,72,153,0.5);
+            transform: translateY(-3px);
+            box-shadow: 0 8px 24px rgba(236,72,153,0.12);
+        }
+        @keyframes cardIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
+
+        .gallery-card img {
+            width:100%; aspect-ratio:1/1;
+            object-fit:cover; display:block;
+            transition: transform 0.35s;
+        }
+        .gallery-card:hover img { transform: scale(1.06); }
+
+        /* Metadata overlay */
+        .meta-overlay {
+            position: absolute; inset: 0;
+            background: linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.3) 55%, transparent 100%);
+            display: flex; flex-direction: column; justify-content: flex-end;
+            padding: 12px;
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 0.25s, transform 0.25s;
+            pointer-events: none;
+        }
+        .gallery-card:hover .meta-overlay {
+            opacity: 1; transform: translateY(0);
+            pointer-events: auto;
+        }
+
+        /* Compare slider */
+        #compareSliderWrap {
+            position: relative; overflow: hidden;
+            border-radius: 14px; cursor: col-resize;
+            user-select: none; -webkit-user-select: none;
+            line-height: 0;
+        }
+        #compareLeft { display:block; width:100%; height:auto; pointer-events:none; }
+        #compareRight {
+            position:absolute; top:0; bottom:0; right:0;
+            overflow:hidden;
+        }
+        #compareRightImg {
+            position:absolute; top:0; left:0;
+            display:block; height:100%;
+            pointer-events:none;
+        }
+        #compareDivider {
+            position:absolute; top:0; bottom:0; width:3px;
+            background:white; transform:translateX(-50%);
+            box-shadow:0 0 14px rgba(255,255,255,0.5);
+            cursor:col-resize; z-index:10;
+        }
+        #compareHandle {
+            position:absolute; top:50%; left:50%;
+            transform:translate(-50%,-50%);
+            width:42px; height:42px; border-radius:50%;
+            background:white; box-shadow:0 2px 14px rgba(0,0,0,0.5);
+            display:flex; align-items:center; justify-content:center;
+            font-size:14px; pointer-events:none;
+        }
+        .cmp-label {
+            position:absolute; top:10px; z-index:5;
+            background:rgba(0,0,0,0.65); color:white;
+            font-size:11px; font-weight:700;
+            padding:3px 10px; border-radius:100px;
+            pointer-events:none; font-family:'Inter',sans-serif;
+        }
+
+        /* Prompt history dropdown */
+        #historyDropdown {
+            position:absolute; top:calc(100% + 6px); right:0; z-index:60;
+            width:400px;
+            background:rgba(10,15,30,0.98); border:1px solid rgba(71,85,105,0.5);
+            border-radius:14px; overflow:hidden;
+            box-shadow:0 16px 40px rgba(0,0,0,0.6);
+            animation: dropIn 0.18s ease both;
+            max-height:300px; overflow-y:auto;
+        }
+        @keyframes dropIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:none} }
+        #historyDropdown::-webkit-scrollbar { width:4px; }
+        #historyDropdown::-webkit-scrollbar-thumb { background:rgba(71,85,105,0.5); border-radius:2px; }
+        .history-item {
+            padding:10px 16px; font-size:13px; color:#94a3b8;
+            cursor:pointer; transition:background 0.15s;
+            border-bottom:1px solid rgba(71,85,105,0.2);
+            display:flex; align-items:center; gap:10px;
+        }
+        .history-item:last-child { border-bottom:none; }
+        .history-item:hover { background:rgba(236,72,153,0.1); color:#f9a8d4; }
+
+        /* AI spinner */
+        .ai-spin {
+            display:inline-block; width:13px; height:13px;
+            border:2px solid rgba(236,72,153,0.3); border-top-color:#ec4899;
+            border-radius:50%; animation:spin 0.7s linear infinite;
+            vertical-align:middle; margin-right:5px;
+        }
+        @keyframes spin { to{transform:rotate(360deg)} }
+
+        /* Style buttons */
+        .style-btn {
+            padding:6px 14px; border-radius:100px; font-size:12px; font-weight:500;
+            cursor:pointer; transition:all 0.2s; white-space:nowrap;
+            border:1px solid rgba(71,85,105,0.5);
+            background:rgba(15,23,42,0.5); color:#64748b;
+            font-family:'Inter',sans-serif;
+        }
+        .style-btn:hover { border-color:rgba(236,72,153,0.5); color:#f9a8d4; background:rgba(236,72,153,0.08); }
+        .style-btn.active { border-color:rgba(236,72,153,0.7); color:#f472b6; background:rgba(236,72,153,0.15); }
+
+        /* Filter pills */
+        .filter-pill {
+            padding:5px 14px; border-radius:100px; font-size:12px; font-weight:500;
+            cursor:pointer; transition:all 0.2s; white-space:nowrap;
+            border:1px solid rgba(71,85,105,0.5);
+            background:rgba(15,23,42,0.5); color:#64748b;
+            font-family:'Inter',sans-serif;
+        }
+        .filter-pill:hover { border-color:rgba(236,72,153,0.4); color:#f9a8d4; }
+        .filter-pill.active { border-color:rgba(236,72,153,0.7); color:#f472b6; background:rgba(236,72,153,0.15); }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900">
+
+<!-- Navigation -->
+<nav class="fixed top-0 left-0 right-0 z-50 bg-slate-900/50 backdrop-blur-sm border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+        <a href="/" class="flex items-center space-x-3">
+            <div class="w-10 h-10 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-lg flex items-center justify-center">
+                <span class="text-white font-bold text-xl">🤖</span>
+            </div>
+            <span class="text-white font-bold text-xl">NEXA AI</span>
+        </a>
+        <div class="flex items-center space-x-6">
+            <a href="/" class="text-slate-400 hover:text-white transition">Home</a>
+            <a href="/tasks" class="text-slate-400 hover:text-white transition">Tasks</a>
+            <a href="/weather" class="text-slate-400 hover:text-white transition">Weather</a>
+            <a href="/chat" class="text-slate-400 hover:text-white transition">Chat</a>
+            <a href="/image" class="text-white font-medium transition">Image</a>
+            <a href="/automation" class="text-slate-400 hover:text-white transition">Automation</a>
+        </div>
+    </div>
+</nav>
+
+<div class="pt-32 pb-20 px-6">
+    <div class="max-w-5xl mx-auto">
+
+        <!-- Header -->
+        <div class="text-center mb-12">
+            <div class="inline-block p-4 bg-pink-500/20 rounded-2xl mb-4"><span class="text-5xl">🎨</span></div>
+            <h1 class="text-4xl font-bold text-white mb-3">AI Image Generator</h1>
+            <p class="text-slate-400 text-lg">Create stunning images with Stable Diffusion XL</p>
+        </div>
+
+        <!-- Generator Form -->
+        <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50 mb-6">
+
+            <!-- Prompt + 🎲 random + 🕐 history -->
+            <div class="relative mb-4">
+                <textarea id="promptInput"
+                    placeholder="Describe the image you want to generate..."
+                    rows="3"
+                    class="w-full bg-slate-900/50 text-white placeholder-slate-400 px-5 py-4 rounded-xl outline-none border border-slate-700 focus:border-pink-500 transition resize-none"
+                    style="padding-right:90px"></textarea>
+
+                <div class="absolute top-3 right-3 flex gap-2">
+                    <!-- Random prompt -->
+                    <button onclick="fillRandomPrompt()" title="Random prompt"
+                        class="w-9 h-9 rounded-lg bg-slate-700/80 hover:bg-pink-500/30 border border-slate-600 hover:border-pink-500/50 text-slate-400 hover:text-pink-300 transition flex items-center justify-center text-base">
+                        🎲
+                    </button>
+                    <!-- History dropdown -->
+                    <div class="relative" id="historyWrap">
+                        <button onclick="toggleHistoryDropdown()" id="historyBtn" title="Prompt history"
+                            class="w-9 h-9 rounded-lg bg-slate-700/80 hover:bg-pink-500/30 border border-slate-600 hover:border-pink-500/50 text-slate-400 hover:text-pink-300 transition flex items-center justify-center text-base">
+                            🕐
+                        </button>
+                        <div id="historyDropdown" class="hidden"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Style presets -->
+            <div class="mb-4">
+                <p class="text-slate-400 text-xs mb-2 font-medium">🎨 Style preset</p>
+                <div class="flex flex-wrap gap-2">
+                    <button class="style-btn active" onclick="setStyle('')"           id="style-none">✨ None</button>
+                    <button class="style-btn"        onclick="setStyle('anime')"      id="style-anime">🌸 Anime</button>
+                    <button class="style-btn"        onclick="setStyle('oil')"        id="style-oil">🖼️ Oil Painting</button>
+                    <button class="style-btn"        onclick="setStyle('photo')"      id="style-photo">📸 Photorealistic</button>
+                    <button class="style-btn"        onclick="setStyle('scifi')"      id="style-scifi">🌌 Sci-Fi</button>
+                    <button class="style-btn"        onclick="setStyle('watercolor')" id="style-watercolor">🎨 Watercolor</button>
+                    <button class="style-btn"        onclick="setStyle('pixel')"      id="style-pixel">👾 Pixel Art</button>
+                </div>
+            </div>
+
+            <!-- Prompt Enhancer toggle -->
+            <div class="flex items-center gap-3 mb-4">
+                <div id="enhancerToggle" onclick="toggleEnhancer()"
+                    class="w-10 h-5 rounded-full relative bg-slate-700 cursor-pointer transition-all duration-200" style="flex-shrink:0">
+                    <div id="enhancerThumb"
+                        class="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-slate-400 transition-all duration-200"></div>
+                </div>
+                <span class="text-slate-400 text-sm cursor-pointer" onclick="toggleEnhancer()">
+                    ✨ Prompt Enhancer
+                    <span class="text-slate-600 text-xs">(Groq rewrites your prompt for better results)</span>
+                </span>
+            </div>
+
+            <!-- Generate button -->
+            <button id="generateBtn" onclick="generateImage()"
+                class="w-full bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-700 hover:to-purple-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition-all hover:scale-[1.02] active:scale-[0.98]">
+                🎨 Generate Image
+            </button>
+        </div>
+
+        <!-- Loading -->
+        <div id="loadingState" class="hidden mb-6">
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-12 border border-slate-700/50 text-center">
+                <div class="inline-block animate-spin rounded-full h-16 w-16 border-b-4 border-pink-500 mb-6"></div>
+                <p class="text-white text-xl font-medium mb-2" id="loadingText">Generating your image...</p>
+                <p class="text-slate-400 text-sm" id="loadingSubtext">This may take 30–60 seconds</p>
+            </div>
+        </div>
+
+        <!-- Result -->
+        <div id="imageResult" class="hidden mb-6">
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50">
+                <img id="generatedImage" class="w-full rounded-xl mb-4" alt="Generated image"/>
+                <p id="usedPrompt" class="text-slate-400 text-sm italic mb-4"></p>
+                <div class="flex gap-3">
+                    <a id="downloadBtn" download="nexa-generated-image.png"
+                        class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-center px-6 py-3 rounded-xl font-medium transition">
+                        ⬇ Download Image
+                    </a>
+                    <button onclick="setCompareA()"
+                        class="bg-purple-600 hover:bg-purple-700 text-white px-5 py-3 rounded-xl font-medium transition" title="Use this image as side A for comparison">
+                        ⚖️ Compare
+                    </button>
+                    <button onclick="resetForm()"
+                        class="flex-1 bg-slate-700 hover:bg-slate-600 text-white px-6 py-3 rounded-xl font-medium transition">
+                        🔄 Generate New
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Compare Slider -->
+        <div id="compareSection" class="hidden mb-6">
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-purple-500/30">
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-white font-semibold">⚖️ Image Comparison</h3>
+                    <button onclick="closeCompare()" class="text-slate-500 hover:text-white text-sm px-3 py-1 rounded-lg hover:bg-slate-700 transition">✕ Close</button>
+                </div>
+                <p class="text-slate-400 text-xs mb-4">🖱️ <strong class="text-slate-300">Click and drag</strong> the ◀▶ handle to reveal each image</p>
+                <div id="compareSliderWrap">
+                    <img id="compareLeft" src="" alt="Image A"/>
+                    <div id="compareRight">
+                        <img id="compareRightImg" src="" alt="Image B"/>
+                    </div>
+                    <div id="compareDivider">
+                        <div id="compareHandle">◀▶</div>
+                    </div>
+                    <span class="cmp-label" style="left:12px">Image A</span>
+                    <span class="cmp-label" style="right:12px">Image B</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Error -->
+        <div id="errorMessage" class="hidden bg-red-500/20 backdrop-blur-sm rounded-2xl p-6 border border-red-500/50 mb-6">
+            <p class="text-red-300 text-center" id="errorText"></p>
+        </div>
+
+        <!-- Sample prompts -->
+        <div class="mb-10">
+            <h3 class="text-lg font-bold text-white mb-3">✨ Try these prompts:</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button onclick="usePrompt(this)" class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 hover:border-pink-500/50 transition text-left text-slate-300 hover:text-white text-sm">A futuristic city at night with neon lights</button>
+                <button onclick="usePrompt(this)" class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 hover:border-pink-500/50 transition text-left text-slate-300 hover:text-white text-sm">A serene landscape with mountains and lake</button>
+                <button onclick="usePrompt(this)" class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 hover:border-pink-500/50 transition text-left text-slate-300 hover:text-white text-sm">A cute robot reading a book in a library</button>
+                <button onclick="usePrompt(this)" class="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 hover:border-pink-500/50 transition text-left text-slate-300 hover:text-white text-sm">An astronaut floating in colorful space</button>
+            </div>
+        </div>
+
+        <!-- Gallery -->
+        <div>
+            <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
+                <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                    🖼️ Image History
+                    <span id="galleryCount" class="text-sm font-normal text-slate-500 bg-slate-800/60 px-3 py-0.5 rounded-full">0 images</span>
+                </h3>
+                <button onclick="clearHistory()" id="clearHistoryBtn"
+                    class="hidden text-sm text-slate-500 hover:text-red-400 transition px-3 py-1.5 rounded-lg hover:bg-red-500/10">
+                    🗑 Clear All
+                </button>
+            </div>
+
+            <!-- Sort & Filter -->
+            <div class="flex flex-wrap gap-2 mb-4 items-center">
+                <span class="text-slate-500 text-xs">Sort:</span>
+                <button class="filter-pill active" onclick="setSort('newest')" id="sort-newest">🕐 Newest</button>
+                <button class="filter-pill"        onclick="setSort('oldest')" id="sort-oldest">🕰️ Oldest</button>
+                <span class="text-slate-700 mx-1">|</span>
+                <span class="text-slate-500 text-xs">Style:</span>
+                <button class="filter-pill active" onclick="setStyleFilter('all')"        id="sf-all">All</button>
+                <button class="filter-pill"        onclick="setStyleFilter('')"            id="sf-none">✨ None</button>
+                <button class="filter-pill"        onclick="setStyleFilter('anime')"      id="sf-anime">🌸 Anime</button>
+                <button class="filter-pill"        onclick="setStyleFilter('oil')"        id="sf-oil">🖼️ Oil</button>
+                <button class="filter-pill"        onclick="setStyleFilter('photo')"      id="sf-photo">📸 Photo</button>
+                <button class="filter-pill"        onclick="setStyleFilter('scifi')"      id="sf-scifi">🌌 Sci-Fi</button>
+                <button class="filter-pill"        onclick="setStyleFilter('watercolor')" id="sf-watercolor">🎨 Water</button>
+                <button class="filter-pill"        onclick="setStyleFilter('pixel')"      id="sf-pixel">👾 Pixel</button>
+            </div>
+
+            <div id="galleryGrid" class="gallery-grid"></div>
+            <div id="galleryEmpty" class="text-center py-12">
+                <div class="text-slate-700 text-5xl mb-3">🖼️</div>
+                <p class="text-slate-600">Your generated images will appear here</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-800 border border-slate-600 text-slate-200 text-sm px-6 py-3 rounded-2xl shadow-2xl"></div>
+
+<script>
+// ══════════════════════════════════════════════
+//  DATA
+// ══════════════════════════════════════════════
+const RANDOM_PROMPTS = [
+    "A dragon flying over a medieval castle at sunset",
+    "Cyberpunk samurai in a rainy Tokyo alley",
+    "An enchanted forest with glowing mushrooms and fairies",
+    "A cute astronaut cat floating in outer space",
+    "Underwater city with bioluminescent coral and mermaids",
+    "A steampunk airship over a cloud sea at golden hour",
+    "Wolf howling under a massive aurora borealis",
+    "Giant crystal cave with glowing blue stalactites",
+    "A phoenix rising from flames against a stormy sky",
+    "Futuristic Tokyo street market with holographic signs",
+    "A lone lighthouse during a lightning storm",
+    "Ancient temple buried in jungle, vines everywhere",
+    "A cozy hobbit house in a misty Irish hillside",
+    "Neon-lit desert highway under a star-filled sky",
+    "A giant mechanical elephant walking through a city",
+    "Sunken ship with colorful tropical fish swimming through",
+    "A wizard's library with floating books and magical orbs",
+    "Cherry blossom forest with a hidden shrine at dusk",
+    "A portal to another dimension opening in a field",
+    "Snow leopard prowling through misty mountains",
+    "Deep sea creature with alien bioluminescence",
+    "Victorian London street in dense fog, gaslights glowing",
+    "A hyper-detailed eye reflecting a galaxy inside the iris",
+    "Samurai meditating on a cherry blossom mountain",
+    "A coffee cup with a tiny cozy village inside it",
+    "Robot playing violin in an abandoned concert hall",
+    "Aurora borealis reflected in a frozen lake",
+    "Ancient ruins on an alien planet with two moons",
+    "A mermaid reading a book in a sunlit underwater cave",
+    "Fox with a glowing lantern in an autumn forest",
+    "A city built on the back of a giant sea turtle",
+    "Miniature Paris inside a snow globe at Christmas",
+    "Tiger made of flowing water in the jungle",
+    "An old lighthouse keeper staring at an approaching storm",
+    "Garden of giant flowers with tiny humans exploring",
+    "Ice palace lit by the northern lights",
+    "Giant kraken rising from the ocean near a pirate ship",
+    "A child dreaming — colorful dream world floating around them",
+    "Hyperrealistic owl in a misty forest",
+    "Mars colony at sunrise — red landscape, domes, rovers",
+    "A ninja running across rooftops under a full moon",
+    "Rainbow waterfall in a lush tropical paradise",
+    "Abandoned space station with plants growing through walls",
+    "An old map coming to life with ships sailing across it",
+    "Desert fox sitting on ancient sand dunes at sunrise",
+    "A giant glowing jellyfish floating above a dark ocean",
+    "Warrior queen riding a white horse through a battlefield",
+    "A cat wizard casting spells in a starlit tower",
+    "Time machine made of old clocks in a cluttered workshop",
+    "An entire solar system inside a teacup"
+];
+
+const STYLE_MAP = {
+    '':           '',
+    'anime':      ', anime style, vibrant colors, detailed illustration, Studio Ghibli inspired',
+    'oil':        ', oil painting style, thick brushstrokes, rich textures, classical art',
+    'photo':      ', hyperrealistic photography, 8K resolution, DSLR quality, sharp details',
+    'scifi':      ', sci-fi digital art, futuristic, cinematic lighting, concept art',
+    'watercolor': ', soft watercolor painting, pastel tones, delicate washes, artistic',
+    'pixel':      ', pixel art, 16-bit style, retro game aesthetic, pixelated'
+};
+
+const STYLE_LABELS = {
+    '':'None', 'anime':'Anime', 'oil':'Oil Painting', 'photo':'Photorealistic',
+    'scifi':'Sci-Fi', 'watercolor':'Watercolor', 'pixel':'Pixel Art'
+};
+
+// ══════════════════════════════════════════════
+//  STATE (declared once, no duplicates)
+// ══════════════════════════════════════════════
+let enhancerOn    = false;
+let activeStyle   = '';
+let sortOrder     = 'newest';
+let styleFilter   = 'all';
+let historyOpen   = false;
+let compareImgA   = null;
+let compareGallA  = null;
+let isDragging    = false;
+
+// ══════════════════════════════════════════════
+//  STYLE PRESETS
+// ══════════════════════════════════════════════
+function setStyle(key) {
+    activeStyle = key;
+    document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('style-' + (key || 'none')).classList.add('active');
+}
+
+// ══════════════════════════════════════════════
+//  ENHANCER TOGGLE
+// ══════════════════════════════════════════════
+function toggleEnhancer() {
+    enhancerOn = !enhancerOn;
+    document.getElementById('enhancerToggle').style.background = enhancerOn ? '#db2777' : '';
+    document.getElementById('enhancerToggle').classList.toggle('bg-slate-700', !enhancerOn);
+    document.getElementById('enhancerThumb').style.transform  = enhancerOn ? 'translateX(20px)' : '';
+    document.getElementById('enhancerThumb').style.background = enhancerOn ? 'white' : '';
+}
+
+// ══════════════════════════════════════════════
+//  RANDOM PROMPT
+// ══════════════════════════════════════════════
+function fillRandomPrompt() {
+    const p  = RANDOM_PROMPTS[Math.floor(Math.random() * RANDOM_PROMPTS.length)];
+    const ta = document.getElementById('promptInput');
+    ta.value = p; ta.focus();
+    ta.style.borderColor = '#ec4899';
+    setTimeout(() => ta.style.borderColor = '', 700);
+}
+
+function usePrompt(btn) {
+    document.getElementById('promptInput').value = btn.textContent.trim();
+    document.getElementById('promptInput').focus();
+}
+
+// ══════════════════════════════════════════════
+//  PROMPT HISTORY
+// ══════════════════════════════════════════════
+function getPromptHistory() {
+    try { return JSON.parse(localStorage.getItem('nexaPromptHistory') || '[]'); } catch { return []; }
+}
+function addPromptToHistory(p) {
+    let h = getPromptHistory().filter(x => x !== p);
+    h.unshift(p); h = h.slice(0, 15);
+    localStorage.setItem('nexaPromptHistory', JSON.stringify(h));
+}
+function clearPromptHistory() {
+    localStorage.removeItem('nexaPromptHistory');
+    historyOpen = false;
+    document.getElementById('historyDropdown').classList.add('hidden');
+}
+
+function toggleHistoryDropdown() {
+    historyOpen = !historyOpen;
+    const dd = document.getElementById('historyDropdown');
+    if (!historyOpen) { dd.classList.add('hidden'); return; }
+    const hist = getPromptHistory();
+    if (!hist.length) {
+        dd.innerHTML = '<div style="padding:16px;color:#475569;font-size:13px;text-align:center">No history yet — generate some images first!</div>';
+    } else {
+        dd.innerHTML =
+            '<div style="padding:8px 16px 6px;font-size:10px;color:#475569;font-weight:600;letter-spacing:.05em;border-bottom:1px solid rgba(71,85,105,0.2)">RECENT PROMPTS</div>' +
+            hist.map((p, i) => `<div class="history-item" onclick="useHistoryPrompt(${i})"><span style="color:#374151;font-size:11px;flex-shrink:0">${i+1}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(p)}</span></div>`).join('') +
+            '<div style="padding:8px 16px;border-top:1px solid rgba(71,85,105,0.2)"><button onclick="clearPromptHistory()" style="font-size:11px;color:#475569;cursor:pointer;background:none;border:none;font-family:Inter,sans-serif">🗑 Clear history</button></div>';
+    }
+    dd.classList.remove('hidden');
+}
+
+function useHistoryPrompt(i) {
+    const hist = getPromptHistory();
+    document.getElementById('promptInput').value = hist[i] || '';
+    historyOpen = false;
+    document.getElementById('historyDropdown').classList.add('hidden');
+    document.getElementById('promptInput').focus();
+}
+
+document.addEventListener('click', e => {
+    if (!e.target.closest('#historyWrap')) {
+        historyOpen = false;
+        const dd = document.getElementById('historyDropdown');
+        if (dd) dd.classList.add('hidden');
+    }
+});
+
+// ══════════════════════════════════════════════
+//  GENERATE IMAGE
+// ══════════════════════════════════════════════
+async function generateImage() {
+    let prompt = document.getElementById('promptInput').value.trim();
+    if (!prompt) { showToast('Please enter a prompt first!'); return; }
+
+    const originalPrompt = prompt;
+    const styleSuffix    = STYLE_MAP[activeStyle] || '';
+
+    // Hide previous results, show loading
+    document.getElementById('imageResult').classList.add('hidden');
+    document.getElementById('errorMessage').classList.add('hidden');
+    document.getElementById('loadingState').classList.remove('hidden');
+    document.getElementById('generateBtn').disabled = true;
+    document.getElementById('generateBtn').textContent = 'Generating...';
+
+    // Step 1: Optional enhancer
+    if (enhancerOn) {
+        document.getElementById('loadingText').innerHTML = '<span class="ai-spin"></span> Enhancing your prompt with Groq...';
+        document.getElementById('loadingSubtext').textContent = 'Making your prompt more vivid and detailed';
+        try {
+            const res = await fetch('/api/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    prompt: `You are an expert image prompt engineer for Stable Diffusion XL. Rewrite this prompt to be more vivid, detailed, and descriptive. Add lighting, composition, mood, and artistic details. Output ONLY the enhanced prompt text, nothing else.\n\nPrompt: "${prompt}"`
+                })
+            });
+            const data = await res.json();
+            if (res.ok && data.reply) {
+                prompt = data.reply.trim().replace(/^["']|["']$/g, '');
+            }
+        } catch(e) { /* keep original prompt */ }
+    }
+
+    const finalPrompt = prompt + styleSuffix;
+
+    document.getElementById('loadingText').textContent    = 'Generating your image...';
+    document.getElementById('loadingSubtext').textContent = 'This may take 30–60 seconds';
+
+    // Step 2: Generate
+    try {
+        const response = await fetch('/api/image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: finalPrompt })
+        });
+        const data = await response.json();
+
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('generateBtn').disabled = false;
+        document.getElementById('generateBtn').textContent = '🎨 Generate Image';
+
+        if (response.ok && data.image_url) {
+            document.getElementById('generatedImage').src    = data.image_url;
+            document.getElementById('downloadBtn').href      = data.image_url;
+            document.getElementById('usedPrompt').textContent = '"' + finalPrompt + '"';
+            document.getElementById('imageResult').classList.remove('hidden');
+
+            // Save history
+            saveToHistory(data.image_url, finalPrompt, activeStyle);
+            addPromptToHistory(originalPrompt);
+            renderGallery();
+
+            // Auto-compare if image A was set
+            if (compareImgA) {
+                initCompareSlider(compareImgA, data.image_url);
+                compareImgA = null;
+            }
+
+            document.getElementById('imageResult').scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+        } else {
+            document.getElementById('errorText').textContent = data.error || 'Failed to generate image. Check your API key.';
+            document.getElementById('errorMessage').classList.remove('hidden');
+        }
+
+    } catch(e) {
+        document.getElementById('loadingState').classList.add('hidden');
+        document.getElementById('generateBtn').disabled = false;
+        document.getElementById('generateBtn').textContent = '🎨 Generate Image';
+        document.getElementById('errorText').textContent = 'Error connecting to server. Make sure Flask is running.';
+        document.getElementById('errorMessage').classList.remove('hidden');
+    }
+}
+
+function resetForm() {
+    document.getElementById('imageResult').classList.add('hidden');
+    document.getElementById('promptInput').value = '';
+    document.getElementById('promptInput').focus();
+}
+
+// Set image A for comparison, then user generates B
+function setCompareA() {
+    const src = document.getElementById('generatedImage').src;
+    if (!src) return;
+    compareImgA = src;
+    showToast('⚖️ Image A saved! Modify the prompt and generate Image B to compare.');
+    resetForm();
+}
+
+// Ctrl+Enter shortcut
+document.getElementById('promptInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.ctrlKey) generateImage();
+});
+
+// ══════════════════════════════════════════════
+//  COMPARE SLIDER
+// ══════════════════════════════════════════════
+function initCompareSlider(urlA, urlB) {
+    const section = document.getElementById('compareSection');
+    const leftImg = document.getElementById('compareLeft');
+    const rightImg = document.getElementById('compareRightImg');
+    const rightDiv = document.getElementById('compareRight');
+    const divider  = document.getElementById('compareDivider');
+
+    leftImg.src  = urlA;
+    rightImg.src = urlB;
+    section.classList.remove('hidden');
+    section.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    function setPos(pct) {
+        const W  = document.getElementById('compareSliderWrap').offsetWidth;
+        if (!W) return;
+        pct = Math.max(1, Math.min(99, pct));
+        const px = Math.round(W * pct / 100);
+        divider.style.left   = px + 'px';
+        rightDiv.style.left  = px + 'px';
+        rightDiv.style.right = '0px';
+        rightImg.style.left  = (-px) + 'px';
+        rightImg.style.width = W + 'px';
+        rightImg.style.height = '100%';
+        rightImg.style.objectFit = 'cover';
+    }
+
+    // Set to 50% once images load
+    let loadCount = 0;
+    function onImgLoad() {
+        loadCount++;
+        if (loadCount >= 2) setTimeout(() => setPos(50), 30);
+    }
+    leftImg.onload  = onImgLoad;
+    rightImg.onload = onImgLoad;
+    if (leftImg.complete)  onImgLoad();
+    if (rightImg.complete) onImgLoad();
+
+    // Drag handlers
+    const wrap = document.getElementById('compareSliderWrap');
+
+    function handleMove(clientX) {
+        if (!isDragging) return;
+        const rect = wrap.getBoundingClientRect();
+        const pct  = ((clientX - rect.left) / rect.width) * 100;
+        setPos(pct);
+    }
+
+    wrap.onmousedown = () => { isDragging = true; };
+    document.onmousemove = e => handleMove(e.clientX);
+    document.onmouseup   = () => { isDragging = false; };
+
+    wrap.ontouchstart = e => { isDragging = true; e.preventDefault(); };
+    wrap.ontouchmove  = e => { handleMove(e.touches[0].clientX); e.preventDefault(); };
+    wrap.ontouchend   = () => { isDragging = false; };
+
+    window.onresize = () => setPos(50);
+}
+
+function closeCompare() {
+    document.getElementById('compareSection').classList.add('hidden');
+    compareImgA = null;
+    compareGallA = null;
+    isDragging = false;
+    document.onmousemove = null;
+    document.onmouseup   = null;
+}
+
+// Compare two gallery images
+function setCompareFromGallery(url, e) {
+    e.stopPropagation();
+    if (!compareGallA) {
+        compareGallA = url;
+        showToast('✅ Image A selected — now click ⚖️ on another image');
+    } else {
+        if (compareGallA === url) { showToast('Pick a different image for B'); return; }
+        initCompareSlider(compareGallA, url);
+        compareGallA = null;
+    }
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCompare(); });
+
+// ══════════════════════════════════════════════
+//  IMAGE HISTORY (localStorage)
+// ══════════════════════════════════════════════
+function getHistory() {
+    try { return JSON.parse(localStorage.getItem('nexaImageHistory') || '[]'); } catch { return []; }
+}
+function saveHistory(arr) { localStorage.setItem('nexaImageHistory', JSON.stringify(arr)); }
+
+function saveToHistory(url, prompt, style) {
+    const h = getHistory();
+    h.unshift({ url, prompt, style: style || '', createdAt: new Date().toISOString(), id: Date.now() });
+    if (h.length > 50) h.pop();
+    saveHistory(h);
+}
+
+function deleteFromHistory(id) {
+    saveHistory(getHistory().filter(h => h.id !== id));
+    renderGallery();
+}
+
+function clearHistory() {
+    if (!confirm('Clear all image history? This cannot be undone.')) return;
+    saveHistory([]); renderGallery();
+}
+
+// ── Sort & Filter ──
+let _sortOrder = 'newest', _styleFilter = 'all';
+
+function setSort(s) {
+    _sortOrder = s;
+    document.querySelectorAll('[id^="sort-"]').forEach(b => b.classList.remove('active'));
+    document.getElementById('sort-' + s).classList.add('active');
+    renderGallery();
+}
+
+function setStyleFilter(s) {
+    _styleFilter = s;
+    document.querySelectorAll('[id^="sf-"]').forEach(b => b.classList.remove('active'));
+    document.getElementById('sf-' + (s === 'all' ? 'all' : (s || 'none'))).classList.add('active');
+    renderGallery();
+}
+
+function renderGallery() {
+    let history = getHistory();
+
+    // Filter
+    if (_styleFilter !== 'all') history = history.filter(h => (h.style || '') === _styleFilter);
+
+    // Sort
+    if (_sortOrder === 'oldest') history = [...history].reverse();
+
+    const total    = getHistory().length;
+    const grid     = document.getElementById('galleryGrid');
+    const emptyEl  = document.getElementById('galleryEmpty');
+    const countEl  = document.getElementById('galleryCount');
+    const clearBtn = document.getElementById('clearHistoryBtn');
+
+    countEl.textContent = total + ' image' + (total !== 1 ? 's' : '');
+
+    if (!history.length) {
+        grid.innerHTML = ''; emptyEl.classList.remove('hidden');
+        clearBtn.classList.add('hidden'); return;
+    }
+    emptyEl.classList.add('hidden');
+    clearBtn.classList.remove('hidden');
+
+    grid.innerHTML = history.map(h => {
+        const date   = new Date(h.createdAt).toLocaleDateString('en-US', { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+        const slabel = STYLE_LABELS[h.style || ''] || 'None';
+        const shortP = h.prompt.length > 55 ? h.prompt.slice(0, 55) + '…' : h.prompt;
+        return `
+        <div class="gallery-card">
+            <div style="overflow:hidden;position:relative">
+                <img src="${escAttr(h.url)}" alt="Generated image" loading="lazy"
+                    onerror="this.closest('.gallery-card').style.display='none'"/>
+                <div class="meta-overlay" onclick="event.stopPropagation()">
+                    <p style="color:white;font-size:12px;line-height:1.5;margin-bottom:8px">${escHtml(h.prompt)}</p>
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px">
+                        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                            <span style="background:rgba(236,72,153,0.25);border:1px solid rgba(236,72,153,0.4);color:#f9a8d4;font-size:10px;padding:2px 8px;border-radius:100px">${slabel}</span>
+                            <span style="color:#64748b;font-size:10px">${date}</span>
+                        </div>
+                        <div style="display:flex;gap:4px">
+                            <a href="${escAttr(h.url)}" download="nexa-image.png" onclick="event.stopPropagation()"
+                                style="background:rgba(59,130,246,0.2);border:1px solid rgba(59,130,246,0.4);color:#93c5fd;font-size:11px;padding:4px 9px;border-radius:7px;text-decoration:none">⬇</a>
+                            <button onclick="setCompareFromGallery('${escAttr(h.url)}', event)"
+                                style="background:rgba(168,85,247,0.2);border:1px solid rgba(168,85,247,0.4);color:#d8b4fe;font-size:11px;padding:4px 8px;border-radius:7px;cursor:pointer" title="Compare">⚖️</button>
+                            <button onclick="deleteFromHistory(${h.id});event.stopPropagation()"
+                                style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);color:#f87171;font-size:11px;padding:4px 8px;border-radius:7px;cursor:pointer">🗑</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div style="padding:9px 12px">
+                <p style="color:#94a3b8;font-size:11px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(shortP)}</p>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+// ══════════════════════════════════════════════
+//  TOAST
+// ══════════════════════════════════════════════
+function showToast(msg, duration = 3500) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(t._t);
+    t._t = setTimeout(() => t.classList.add('hidden'), duration);
+}
+
+// ══ HELPERS ══
+function escHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+function escAttr(t) { return (t || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+// ── Init ──
+renderGallery();
+</script>
+</body>
+</html>

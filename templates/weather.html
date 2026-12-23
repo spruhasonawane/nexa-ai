@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexa AI - Weather</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+
+        /* Floating alert slide down */
+        .float-alert { animation: floatIn 0.4s cubic-bezier(.21,1.02,.73,1) both; }
+        @keyframes floatIn { from{transform:translateY(-16px);opacity:0} to{transform:none;opacity:1} }
+
+        /* Inline alert fade up */
+        .alert-item { animation: alertUp 0.35s ease both; }
+        @keyframes alertUp { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+        /* Mood card */
+        .mood-card { animation: moodIn 0.4s ease both; }
+        @keyframes moodIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
+
+        /* AI spinner */
+        .ai-spin {
+            display:inline-block; width:14px; height:14px;
+            border:2px solid rgba(6,182,212,0.3); border-top-color:#06b6d4;
+            border-radius:50%; animation:spin 0.7s linear infinite; vertical-align:middle; margin-right:6px;
+        }
+        @keyframes spin { to{transform:rotate(360deg)} }
+
+        /* Weather icon float */
+        #weatherIcon { animation: iconFloat 3s ease-in-out infinite; display:inline-block; }
+        @keyframes iconFloat { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900">
+
+    <!-- Floating alert container (top of screen) -->
+    <div id="floatAlerts" class="fixed top-20 left-1/2 -translate-x-1/2 z-40 w-full max-w-xl px-4 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Navigation -->
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-slate-900/50 backdrop-blur-sm border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <a href="/" class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-lg flex items-center justify-center">
+                        <span class="text-white font-bold text-xl">🤖</span>
+                    </div>
+                    <span class="text-white font-bold text-xl">NEXA AI</span>
+                </a>
+                <div class="flex items-center space-x-6">
+                    <a href="/" class="text-slate-400 hover:text-white transition">Home</a>
+                    <a href="/tasks" class="text-slate-400 hover:text-white transition">Tasks</a>
+                    <a href="/weather" class="text-white font-medium transition">Weather</a>
+                    <a href="/chat" class="text-slate-400 hover:text-white transition">Chat</a>
+                    <a href="/image" class="text-slate-400 hover:text-white transition">Image</a>
+                    <a href="/automation" class="text-slate-400 hover:text-white transition">Automation</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="pt-32 pb-20 px-6">
+        <div class="max-w-2xl mx-auto">
+
+            <!-- Header -->
+            <div class="text-center mb-12">
+                <div class="inline-block p-4 bg-cyan-500/20 rounded-2xl mb-4">
+                    <span class="text-5xl">🌦️</span>
+                </div>
+                <h1 class="text-4xl font-bold text-white mb-3">Weather Information</h1>
+                <p class="text-slate-400 text-lg">Live weather · Smart alerts · AI mood suggestions</p>
+            </div>
+
+            <!-- Search Form -->
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50 mb-6">
+                <div class="flex gap-3">
+                    <input type="text" id="cityInput" placeholder="Enter city name..."
+                        class="flex-1 bg-slate-900/50 text-white placeholder-slate-400 px-6 py-4 rounded-xl outline-none border border-slate-700 focus:border-cyan-500 transition"/>
+                    <button id="searchBtn"
+                        class="bg-cyan-600 hover:bg-cyan-700 text-white px-8 py-4 rounded-xl font-medium transition-all hover:scale-105">
+                        Search
+                    </button>
+                </div>
+                <!-- Quick cities -->
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-slate-500 text-xs self-center">Quick:</span>
+                    <button onclick="quickSearch('Mumbai')"   class="quick-btn">Mumbai</button>
+                    <button onclick="quickSearch('Delhi')"    class="quick-btn">Delhi</button>
+                    <button onclick="quickSearch('Pune')"     class="quick-btn">Pune</button>
+                    <button onclick="quickSearch('London')"   class="quick-btn">London</button>
+                    <button onclick="quickSearch('New York')" class="quick-btn">New York</button>
+                    <button onclick="quickSearch('Tokyo')"    class="quick-btn">Tokyo</button>
+                </div>
+            </div>
+
+            <!-- Loading -->
+            <div id="loadingState" class="hidden text-center py-12">
+                <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-cyan-500"></div>
+                <p class="text-slate-400 mt-4">Loading weather data...</p>
+            </div>
+
+            <!-- Error -->
+            <div id="errorMessage" class="hidden bg-red-500/20 backdrop-blur-sm rounded-2xl p-6 border border-red-500/50 mb-4">
+                <p class="text-red-300 text-center text-lg" id="errorText"></p>
+            </div>
+
+            <!-- ══ WEATHER RESULT ══ -->
+            <div id="weatherResult" class="hidden space-y-4">
+
+                <!-- Main weather card (your original style) -->
+                <div class="bg-gradient-to-br from-cyan-500/20 to-blue-500/20 backdrop-blur-sm rounded-2xl p-8 border border-cyan-500/30">
+                    <div class="text-center">
+                        <h2 id="cityName" class="text-3xl font-bold text-white mb-4"></h2>
+                        <p id="weatherDate" class="text-slate-400 text-sm mb-6"></p>
+                        <div class="flex items-center justify-center mb-6">
+                            <span id="weatherIcon" class="text-8xl"></span>
+                        </div>
+                        <div class="mb-6">
+                            <div id="temperature" class="text-6xl font-bold text-white mb-2"></div>
+                            <div id="description" class="text-2xl text-cyan-300 capitalize mb-1"></div>
+                            <div id="feelsLike" class="text-slate-400 text-sm"></div>
+                        </div>
+                        <!-- Extra stats row -->
+                        <div class="grid grid-cols-3 gap-3 mt-6" id="statsRow"></div>
+                    </div>
+                </div>
+
+                <!-- ══ WEATHER ALERTS ══ -->
+                <div id="alertsSection" class="hidden space-y-2">
+                    <p class="text-slate-500 text-xs font-medium px-1">⚠️ Weather Alerts</p>
+                    <div id="alertsList"></div>
+                </div>
+
+                <!-- ══ AI MOOD SUGGESTION ══ -->
+                <div class="mood-card bg-slate-800/50 backdrop-blur-sm rounded-2xl p-5 border border-slate-700/50">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-cyan-400 font-semibold text-sm flex items-center gap-2">
+                            ✨ AI Mood Suggestion
+                            <span class="text-slate-500 text-xs font-normal">by Groq</span>
+                        </span>
+                        <button onclick="fetchMood()" id="refreshMoodBtn"
+                            class="text-xs bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 hover:text-cyan-200 px-3 py-1 rounded-lg transition">
+                            🔄 Refresh
+                        </button>
+                    </div>
+                    <div id="moodContent" class="text-slate-300 text-sm leading-relaxed">
+                        <span class="text-slate-500 italic">Search a city to get an AI suggestion...</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+<style>
+    .quick-btn {
+        font-size:12px; padding:5px 12px; border-radius:100px;
+        background:rgba(15,23,42,0.5); border:1px solid rgba(71,85,105,0.5);
+        color:#64748b; cursor:pointer; transition:all 0.2s; font-family:'Inter',sans-serif;
+    }
+    .quick-btn:hover { border-color:rgba(6,182,212,0.5); color:#67e8f9; background:rgba(6,182,212,0.08); }
+</style>
+
+<script>
+// ══ STATE ══
+let currentWeatherData = null;
+
+// ══ QUICK SEARCH ══
+function quickSearch(city) {
+    document.getElementById('cityInput').value = city;
+    searchWeather();
+}
+
+// ══ WEATHER ICONS ══
+const weatherIcons = {
+    'thunderstorm':'⛈️','drizzle':'🌦️','shower rain':'🌧️','rain':'🌧️',
+    'light rain':'🌦️','snow':'❄️','mist':'🌫️','fog':'🌫️','haze':'🌫️',
+    'smoke':'😶‍🌫️','dust':'🌪️','sand':'🌪️','clear sky':'☀️',
+    'few clouds':'🌤️','scattered clouds':'⛅','broken clouds':'☁️','overcast clouds':'☁️'
+};
+
+function getWeatherIcon(desc) {
+    const d = desc.toLowerCase();
+    for (const [key, icon] of Object.entries(weatherIcons)) {
+        if (d.includes(key)) return icon;
+    }
+    return '🌡️';
+}
+
+// ══ MAIN SEARCH ══
+async function searchWeather() {
+    const city = document.getElementById('cityInput').value.trim();
+    if (!city) return;
+
+    setUI('loading');
+
+    try {
+        const res  = await fetch(`/api/weather?city=${encodeURIComponent(city)}`);
+        const data = await res.json();
+
+        if (!res.ok) { setUI('error', data.error || 'City not found.'); return; }
+
+        currentWeatherData = data;
+        renderWeather(data);
+        checkAlerts(data);
+        fetchMood();
+        setUI('result');
+
+    } catch(e) {
+        setUI('error', 'Error connecting to server.');
+    }
+}
+
+function setUI(state, errMsg) {
+    document.getElementById('loadingState').classList.toggle('hidden', state !== 'loading');
+    document.getElementById('errorMessage').classList.toggle('hidden', state !== 'error');
+    document.getElementById('weatherResult').classList.toggle('hidden', state !== 'result');
+    if (errMsg) document.getElementById('errorText').textContent = errMsg;
+    if (state !== 'result') {
+        document.getElementById('alertsSection').classList.add('hidden');
+        document.getElementById('floatAlerts').innerHTML = '';
+    }
+}
+
+// ══ RENDER WEATHER ══
+function renderWeather(data) {
+    document.getElementById('cityName').textContent    = data.city;
+    document.getElementById('temperature').textContent = `${Math.round(data.temp)}°C`;
+    document.getElementById('description').textContent = data.desc;
+    document.getElementById('weatherIcon').textContent = getWeatherIcon(data.desc);
+    document.getElementById('weatherDate').textContent = new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+    document.getElementById('feelsLike').textContent   = data.feels_like ? `Feels like ${Math.round(data.feels_like)}°C` : '';
+
+    // Stats
+    const stats = [
+        { icon:'💧', label:'Humidity',  value: data.humidity   ? `${data.humidity}%`      : '—' },
+        { icon:'💨', label:'Wind',      value: data.wind_speed ? `${data.wind_speed} m/s` : '—' },
+        { icon:'🌡️', label:'Condition', value: capitalize(data.desc) },
+    ];
+    document.getElementById('statsRow').innerHTML = stats.map(s => `
+        <div style="background:rgba(15,23,42,0.5);border:1px solid rgba(71,85,105,0.3);border-radius:14px;padding:14px;text-align:center;">
+            <div style="font-size:1.4rem;margin-bottom:4px">${s.icon}</div>
+            <div style="color:white;font-weight:600;font-size:13px">${s.value}</div>
+            <div style="color:#475569;font-size:11px">${s.label}</div>
+        </div>`).join('');
+}
+
+// ══════════════════════════════════════════════
+//  WEATHER ALERTS
+// ══════════════════════════════════════════════
+function checkAlerts(data) {
+    const alerts = [];
+    const temp   = data.temp;
+    const desc   = (data.desc || '').toLowerCase();
+    const wind   = data.wind_speed || 0;
+    const humid  = data.humidity  || 0;
+
+    // 🔴 DANGER
+    if (temp >= 42)
+        alerts.push({ level:'danger', icon:'🔥', msg:`Extreme heat! ${Math.round(temp)}°C — Stay indoors, avoid direct sunlight, and drink water constantly.` });
+    else if (temp <= -5)
+        alerts.push({ level:'danger', icon:'🥶', msg:`Dangerous cold! ${Math.round(temp)}°C — Risk of frostbite. Stay indoors and keep warm.` });
+    if (desc.includes('thunderstorm'))
+        alerts.push({ level:'danger', icon:'⛈️', msg:`Thunderstorm warning! Stay away from open areas, trees, and metal objects.` });
+
+    // 🟡 WARNING
+    if (temp >= 35 && temp < 42)
+        alerts.push({ level:'warning', icon:'☀️', msg:`Very hot day! ${Math.round(temp)}°C — Use sunscreen, wear light clothes, and stay hydrated.` });
+    else if (temp > -5 && temp <= 2)
+        alerts.push({ level:'warning', icon:'❄️', msg:`Near-freezing! ${Math.round(temp)}°C — Dress in warm layers. Roads may be icy.` });
+    if (desc.includes('snow'))
+        alerts.push({ level:'warning', icon:'🌨️', msg:`Snow alert — Roads may be slippery. Drive carefully and allow extra travel time.` });
+    if (wind >= 15)
+        alerts.push({ level:'warning', icon:'💨', msg:`Strong winds at ${wind} m/s — Secure loose outdoor objects and be careful driving.` });
+    if (desc.includes('dust') || desc.includes('sand'))
+        alerts.push({ level:'warning', icon:'🌪️', msg:`Dust/sand storm — Wear a mask outdoors and keep windows closed.` });
+
+    // 🔵 INFO
+    if (desc.includes('rain') || desc.includes('drizzle'))
+        alerts.push({ level:'info', icon:'🌧️', msg:`Rain expected — Carry an umbrella before stepping out!` });
+    if (desc.includes('fog') || desc.includes('mist'))
+        alerts.push({ level:'info', icon:'🌫️', msg:`Low visibility due to fog — Drive slowly and use headlights.` });
+    if (humid >= 85 && temp >= 28)
+        alerts.push({ level:'info', icon:'💧', msg:`High humidity (${humid}%) — It feels hotter than it is. Stay cool and hydrated.` });
+    if (desc.includes('smoke') || desc.includes('haze'))
+        alerts.push({ level:'info', icon:'😶‍🌫️', msg:`Air quality may be poor due to smoke or haze — Limit outdoor activity if sensitive.` });
+
+    // Render inline alerts
+    const section   = document.getElementById('alertsSection');
+    const alertsList = document.getElementById('alertsList');
+
+    if (alerts.length === 0) {
+        section.classList.add('hidden');
+        return;
+    }
+
+    section.classList.remove('hidden');
+
+    const styles = {
+        danger:  { bg:'rgba(239,68,68,0.12)',  border:'rgba(239,68,68,0.4)',  text:'#fca5a5' },
+        warning: { bg:'rgba(234,179,8,0.12)',  border:'rgba(234,179,8,0.4)',  text:'#fde047' },
+        info:    { bg:'rgba(59,130,246,0.12)', border:'rgba(59,130,246,0.4)', text:'#93c5fd' }
+    };
+
+    alertsList.innerHTML = alerts.map(a => {
+        const s = styles[a.level];
+        return `<div class="alert-item flex items-start gap-3 px-5 py-3 rounded-xl mb-2"
+            style="background:${s.bg};border:1px solid ${s.border}">
+            <span style="font-size:1.2rem;flex-shrink:0">${a.icon}</span>
+            <p style="font-size:13px;font-weight:500;color:${s.text};line-height:1.5">${a.msg}</p>
+        </div>`;
+    }).join('');
+
+    // Floating banners for DANGER only
+    const floatContainer = document.getElementById('floatAlerts');
+    floatContainer.innerHTML = '';
+    alerts.filter(a => a.level === 'danger').forEach(a => {
+        const div = document.createElement('div');
+        div.className = 'float-alert pointer-events-auto flex items-center gap-3 px-5 py-3 rounded-xl shadow-2xl';
+        div.style.cssText = 'background:rgba(239,68,68,0.2);border:1px solid rgba(239,68,68,0.5);color:#fca5a5;';
+        div.innerHTML = `<span style="font-size:1.2rem">${a.icon}</span><p style="font-size:13px;font-weight:500;flex:1">${a.msg}</p><button onclick="this.parentElement.remove()" style="color:#f87171;margin-left:8px;font-size:16px;background:none;border:none;cursor:pointer">✕</button>`;
+        floatContainer.appendChild(div);
+        setTimeout(() => div.remove(), 12000);
+    });
+}
+
+// ══════════════════════════════════════════════
+//  AI MOOD SUGGESTION
+// ══════════════════════════════════════════════
+async function fetchMood() {
+    if (!currentWeatherData) return;
+    const { temp, desc, city } = currentWeatherData;
+
+    const moodEl  = document.getElementById('moodContent');
+    const btnEl   = document.getElementById('refreshMoodBtn');
+
+    moodEl.innerHTML = '<span class="ai-spin"></span><span style="color:#94a3b8;font-style:italic">Groq is thinking about your day...</span>';
+    btnEl.disabled = true;
+
+    const prompt = `Current weather in ${city}: ${Math.round(temp)}°C, ${desc}.
+
+Give a short, cheerful, and practical mood/activity suggestion (2-3 sentences max). Include:
+- A fitting emoji at the start
+- A specific activity perfectly suited to this exact weather
+- A positive, uplifting tone
+
+Be creative, specific to the weather conditions, and avoid generic advice. Do not use bullet points.`;
+
+    try {
+        const res  = await fetch('/api/chat', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({ prompt })
+        });
+        const data = await res.json();
+
+        if (res.ok && data.reply) {
+            moodEl.innerHTML = `<span style="color:#e2e8f0;line-height:1.7">${escapeHtml(data.reply).replace(/\n/g,'<br>')}</span>`;
+        } else {
+            moodEl.innerHTML = '<span style="color:#475569;font-style:italic">Could not generate suggestion.</span>';
+        }
+    } catch(e) {
+        moodEl.innerHTML = '<span style="color:#475569;font-style:italic">Could not connect to AI.</span>';
+    } finally {
+        btnEl.disabled = false;
+    }
+}
+
+// ══ HELPERS ══
+function capitalize(s) { return s ? s.charAt(0).toUpperCase()+s.slice(1) : ''; }
+function escapeHtml(t) { const d=document.createElement('div');d.textContent=t;return d.innerHTML; }
+
+document.getElementById('searchBtn').addEventListener('click', searchWeather);
+document.getElementById('cityInput').addEventListener('keypress', e => { if(e.key==='Enter') searchWeather(); });
+</script>
+</body>
+</html>

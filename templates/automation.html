@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexa AI - Automation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+
+        .qa-btn {
+            width: 100%;
+            background: rgba(15,23,42,0.5);
+            border: 1px solid rgba(71,85,105,0.5);
+            border-radius: 12px;
+            padding: 12px 16px;
+            color: #94a3b8;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-align: left;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-family: 'Inter', sans-serif;
+            font-size: 14px;
+        }
+        .qa-btn:hover {
+            border-color: rgba(59,130,246,0.6);
+            color: #e2e8f0;
+            background: rgba(59,130,246,0.1);
+            transform: translateY(-1px);
+        }
+        .qa-btn:active { transform: translateY(0); }
+
+        /* Voice button */
+        #voiceBtn {
+            width: 52px; height: 52px;
+            border-radius: 50%;
+            border: 2px solid #3b82f6;
+            background: transparent;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        #voiceBtn:hover { background: rgba(59,130,246,0.15); box-shadow: 0 0 20px rgba(59,130,246,0.3); }
+        #voiceBtn.listening {
+            border-color: #ef4444;
+            background: rgba(239,68,68,0.15);
+            animation: pulse-ring 1.2s ease infinite;
+        }
+        @keyframes pulse-ring {
+            0%   { box-shadow: 0 0 0 0 rgba(239,68,68,0.4); }
+            70%  { box-shadow: 0 0 0 12px rgba(239,68,68,0); }
+            100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+        }
+
+        /* AI thinking spinner */
+        .ai-thinking {
+            display: inline-block;
+            width: 14px; height: 14px;
+            border: 2px solid rgba(139,92,246,0.3);
+            border-top-color: #8b5cf6;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+            vertical-align: middle;
+            margin-right: 6px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Wave bars for voice */
+        .wave-bar {
+            display: inline-block;
+            width: 3px; border-radius: 2px;
+            background: #ef4444;
+            animation: wave 0.8s ease-in-out infinite;
+        }
+        .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+        .wave-bar:nth-child(3) { animation-delay: 0.2s; }
+        .wave-bar:nth-child(4) { animation-delay: 0.3s; }
+        .wave-bar:nth-child(5) { animation-delay: 0.4s; }
+        @keyframes wave { 0%,100%{height:4px} 50%{height:16px} }
+
+        /* Log */
+        #logBox {
+            font-size: 13px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        #logBox::-webkit-scrollbar { width: 4px; }
+        #logBox::-webkit-scrollbar-thumb { background: rgba(71,85,105,0.5); border-radius: 2px; }
+        .log-ok   { color: #4ade80; }
+        .log-err  { color: #f87171; }
+        .log-info { color: #475569; }
+        .log-cmd  { color: #60a5fa; }
+        .log-ai   { color: #a78bfa; }
+        .log-sched { color: #fb923c; }
+
+        /* Schedule item */
+        .sched-item {
+            background: rgba(15,23,42,0.6);
+            border: 1px solid rgba(71,85,105,0.4);
+            border-radius: 10px;
+            padding: 10px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 13px;
+        }
+        .sched-item .badge {
+            background: rgba(251,146,60,0.15);
+            border: 1px solid rgba(251,146,60,0.3);
+            color: #fb923c;
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 100px;
+            white-space: nowrap;
+        }
+
+        /* Tab buttons */
+        .tab-btn {
+            padding: 8px 20px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+        }
+        .tab-btn.active {
+            background: rgba(59,130,246,0.2);
+            border-color: rgba(59,130,246,0.5);
+            color: #93c5fd;
+        }
+        .tab-btn:not(.active) {
+            color: #64748b;
+            background: transparent;
+        }
+        .tab-btn:not(.active):hover { color: #94a3b8; }
+
+        /* AI badge on input */
+        .ai-badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            background: rgba(139,92,246,0.15);
+            border: 1px solid rgba(139,92,246,0.35);
+            color: #a78bfa;
+            font-size: 11px;
+            padding: 3px 10px;
+            border-radius: 100px;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900">
+
+    <!-- Navigation -->
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-slate-900/50 backdrop-blur-sm border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <a href="/" class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-lg flex items-center justify-center">
+                        <span class="text-white font-bold text-xl">🤖</span>
+                    </div>
+                    <span class="text-white font-bold text-xl">NEXA AI</span>
+                </a>
+                <div class="flex items-center space-x-6">
+                    <a href="/" class="text-slate-400 hover:text-white transition">Home</a>
+                    <a href="/tasks" class="text-slate-400 hover:text-white transition">Tasks</a>
+                    <a href="/weather" class="text-slate-400 hover:text-white transition">Weather</a>
+                    <a href="/chat" class="text-slate-400 hover:text-white transition">Chat</a>
+                    <a href="/image" class="text-slate-400 hover:text-white transition">Image</a>
+                    <a href="/automation" class="text-white font-medium transition">Automation</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="pt-32 pb-20 px-6">
+        <div class="max-w-5xl mx-auto">
+
+            <!-- Header -->
+            <div class="text-center mb-12">
+                <div class="inline-block p-4 bg-green-500/20 rounded-2xl mb-4">
+                    <span class="text-5xl">🖥️</span>
+                </div>
+                <h1 class="text-4xl font-bold text-white mb-3">Windows Automation</h1>
+                <p class="text-slate-400 text-lg">Type, speak, or tap to control your Windows PC</p>
+            </div>
+
+            <!-- ═══════════════════════════════════════════ -->
+            <!--  AI NATURAL LANGUAGE COMMAND INPUT          -->
+            <!-- ═══════════════════════════════════════════ -->
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50 mb-6">
+
+                <!-- Header row with mode toggle -->
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-white font-semibold flex items-center gap-2">
+                            💬 Command Input
+                            <span id="aiModeBadge" class="ai-badge hidden">✨ AI Mode</span>
+                        </h3>
+                        <p class="text-slate-500 text-xs mt-0.5">Normal mode: fast pattern match &nbsp;|&nbsp; AI mode: Groq understands anything you type</p>
+                    </div>
+                    <!-- Mode toggle -->
+                    <div class="flex gap-2">
+                        <button id="tabNormal" class="tab-btn active" onclick="setMode('normal')">⚡ Normal</button>
+                        <button id="tabAI"     class="tab-btn"        onclick="setMode('ai')">✨ AI </button>
+                    </div>
+                </div>
+
+                <!-- AI mode hint -->
+                <div id="aiHint" class="hidden mb-3 px-4 py-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300 text-xs">
+                    🤖 Nexa will read your sentence and decide which command to run. Try: <em>"my screen is too bright, zoom out a bit"</em> or <em>"I need to write something, open the text editor"</em>
+                </div>
+
+                <div class="flex gap-3 items-end">
+                    <textarea
+                        id="commandInput"
+                        rows="2"
+                        placeholder='Enter command... (Enter to run)'
+                        class="flex-1 bg-slate-900/50 text-white placeholder-slate-500 px-5 py-3 rounded-xl outline-none border border-slate-700 focus:border-blue-500 transition text-sm"
+                        style="resize:none;"
+                    ></textarea>
+
+                    <!-- Voice Button -->
+                    <button id="voiceBtn" title="Click to speak your command">
+                        <svg id="micIcon" width="20" height="20" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                            <line x1="12" y1="19" x2="12" y2="23"/>
+                            <line x1="8" y1="23" x2="16" y2="23"/>
+                        </svg>
+                        <div id="waveAnim" style="display:none;gap:3px;align-items:flex-end;justify-content:center;">
+                            <span class="wave-bar"></span><span class="wave-bar"></span>
+                            <span class="wave-bar"></span><span class="wave-bar"></span>
+                            <span class="wave-bar"></span>
+                        </div>
+                    </button>
+
+                    <!-- Run Button -->
+                    <button id="execBtn" onclick="runTextCommand()"
+                        class="bg-blue-600 hover:bg-blue-700 text-white px-7 py-3 rounded-xl font-medium transition-all hover:scale-105 text-sm flex-shrink-0">
+                        Run ▶
+                    </button>
+                </div>
+
+                <!-- Voice / AI status -->
+                <div id="voiceStatus" class="mt-2 text-xs text-slate-500 hidden"></div>
+                <div id="aiStatus"    class="mt-2 text-xs text-purple-400 hidden"></div>
+
+                <!-- Result banner -->
+                <div id="resultBanner" class="hidden mt-4 px-4 py-3 rounded-xl text-sm font-medium"></div>
+            </div>
+
+            <!-- ═══════════════════════════════════════════ -->
+            <!--  SCHEDULED AUTOMATION                       -->
+            <!-- ═══════════════════════════════════════════ -->
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50 mb-6">
+                <h3 class="text-white font-semibold mb-1 flex items-center gap-2">
+                    ⏰ Scheduled Automation
+                    <span id="schedCount" class="text-xs bg-orange-500/20 border border-orange-500/30 text-orange-400 px-2 py-0.5 rounded-full">0 active</span>
+                </h3>
+                <p class="text-slate-500 text-xs mb-5">Schedule any command to run automatically at a set time. Stored in your browser — no server needed.</p>
+
+                <!-- Add schedule form -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
+                    <div class="md:col-span-1">
+                        <label class="text-slate-400 text-xs mb-1 block">Command</label>
+                        <select id="schedCmd"
+                            class="w-full bg-slate-900/50 text-white px-4 py-2.5 rounded-xl border border-slate-700 focus:border-orange-400 outline-none text-sm transition">
+                            <option value="screenshot">📸 Take Screenshot</option>
+                            <option value="lock">🔒 Lock Screen</option>
+                            <option value="volume_up">🔊 Volume Up</option>
+                            <option value="volume_down">🔉 Volume Down</option>
+                            <option value="mute">🔇 Mute</option>
+                            <option value="notepad">📝 Open Notepad</option>
+                            <option value="calculator">🧮 Open Calculator</option>
+                            <option value="browser">🌐 Open Chrome</option>
+                            <option value="explorer">📁 Open File Explorer</option>
+                            <option value="zoom in">🔍 Zoom In</option>
+                            <option value="zoom out">🔎 Zoom Out</option>
+                            <option value="close app">❌ Close Active App</option>
+                            <option value="open flipkart">🛒 Open Flipkart</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-slate-400 text-xs mb-1 block">Date & Time</label>
+                        <input type="datetime-local" id="schedTime"
+                            class="w-full bg-slate-900/50 text-white px-4 py-2.5 rounded-xl border border-slate-700 focus:border-orange-400 outline-none text-sm transition"/>
+                    </div>
+                    <div>
+                        <label class="text-slate-400 text-xs mb-1 block">Label (optional)</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="schedLabel" placeholder="e.g. Morning screenshot"
+                                class="flex-1 bg-slate-900/50 text-white placeholder-slate-600 px-4 py-2.5 rounded-xl border border-slate-700 focus:border-orange-400 outline-none text-sm transition"/>
+                            <button onclick="addSchedule()"
+                                class="bg-orange-500 hover:bg-orange-400 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition hover:scale-105 flex-shrink-0">
+                                + Add
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Schedule list -->
+                <div id="schedList" class="space-y-2">
+                    <p class="text-slate-600 text-sm text-center py-4">No schedules yet. Add one above.</p>
+                </div>
+            </div>
+
+            <!-- Quick Actions Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+
+                <!-- System -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50">
+                    <h3 class="text-xl font-bold text-white mb-4 flex items-center gap-2"><span>⚙️</span> System Commands</h3>
+                    <div class="space-y-2">
+                        <button class="qa-btn" onclick="executeCommand('lock')">🔒 Lock Screen</button>
+                        <button class="qa-btn" onclick="executeCommand('screenshot')">📸 Take Screenshot</button>
+                        <button class="qa-btn" onclick="executeCommand('zoom in')">🔍 Zoom In</button>
+                        <button class="qa-btn" onclick="executeCommand('zoom out')">🔎 Zoom Out</button>
+                        <button class="qa-btn" onclick="executeCommand('close app')">❌ Close Active App</button>
+                    </div>
+                </div>
+
+                <!-- Applications -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50">
+                    <h3 class="text-xl font-bold text-white mb-4 flex items-center gap-2"><span>📱</span> Applications</h3>
+                    <div class="space-y-2">
+                        <button class="qa-btn" onclick="executeCommand('notepad')">📝 Open Notepad</button>
+                        <button class="qa-btn" onclick="executeCommand('calculator')">🧮 Open Calculator</button>
+                        <button class="qa-btn" onclick="executeCommand('browser')">🌐 Open Chrome</button>
+                        <button class="qa-btn" onclick="executeCommand('explorer')">📁 Open File Explorer</button>
+                    </div>
+                </div>
+
+                <!-- Volume -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50">
+                    <h3 class="text-xl font-bold text-white mb-4 flex items-center gap-2"><span>🔊</span> Volume Controls</h3>
+                    <div class="space-y-2">
+                        <button class="qa-btn" onclick="executeCommand('volume_up')">🔊 Volume Up</button>
+                        <button class="qa-btn" onclick="executeCommand('volume_down')">🔉 Volume Down</button>
+                        <button class="qa-btn" onclick="executeCommand('mute')">🔇 Mute / Unmute</button>
+                    </div>
+                </div>
+
+                <!-- Web -->
+                <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50">
+                    <h3 class="text-xl font-bold text-white mb-4 flex items-center gap-2"><span>🌏</span> Web & Search</h3>
+                    <div class="space-y-3">
+                        <button class="qa-btn" onclick="executeCommand('open flipkart')">🛒 Open Flipkart</button>
+                        <div class="bg-slate-900/50 border border-slate-700 rounded-xl p-3 space-y-2">
+                            <p class="text-slate-400 text-xs font-medium">📦 Search on Flipkart</p>
+                            <div class="flex gap-2">
+                                <input type="text" id="flipkartQuery" placeholder="e.g. iPhone 15..."
+                                    class="flex-1 bg-slate-800 text-white placeholder-slate-600 px-3 py-2 rounded-lg text-sm outline-none border border-slate-700 focus:border-blue-500 transition"
+                                    onkeydown="if(event.key==='Enter') flipkartSearch()"/>
+                                <button onclick="flipkartSearch()"
+                                    class="bg-orange-500 hover:bg-orange-400 text-white px-4 py-2 rounded-lg text-sm font-medium transition hover:scale-105">Search</button>
+                            </div>
+                        </div>
+                        <div class="bg-slate-900/50 border border-slate-700 rounded-xl p-3 space-y-2">
+                            <p class="text-slate-400 text-xs font-medium">🔍 Search on Google</p>
+                            <div class="flex gap-2">
+                                <input type="text" id="googleQuery" placeholder="e.g. python flask..."
+                                    class="flex-1 bg-slate-800 text-white placeholder-slate-600 px-3 py-2 rounded-lg text-sm outline-none border border-slate-700 focus:border-blue-500 transition"
+                                    onkeydown="if(event.key==='Enter') googleSearch()"/>
+                                <button onclick="googleSearch()"
+                                    class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition hover:scale-105">Search</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Activity Log -->
+            <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-xl font-bold text-white flex items-center gap-2"><span>📋</span> Activity Log</h3>
+                    <button onclick="clearLog()" class="text-sm text-slate-500 hover:text-slate-300 transition">Clear</button>
+                </div>
+                <div id="logBox" class="space-y-1.5">
+                    <div class="log-info">// System ready. Awaiting command.</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+let recognition = null;
+let isListening  = false;
+let inputMode    = 'normal'; // 'normal' | 'ai'
+const synth      = window.speechSynthesis;
+
+// ═══════════════════════════════════════════════════════
+//  MODE TOGGLE
+// ═══════════════════════════════════════════════════════
+function setMode(mode) {
+    inputMode = mode;
+    document.getElementById('tabNormal').classList.toggle('active', mode === 'normal');
+    document.getElementById('tabAI').classList.toggle('active', mode === 'ai');
+    document.getElementById('aiHint').classList.toggle('hidden', mode === 'normal');
+    document.getElementById('aiModeBadge').classList.toggle('hidden', mode === 'normal');
+
+    const input = document.getElementById('commandInput');
+    if (mode === 'ai') {
+        input.placeholder = 'Describe what you want in plain English... e.g. "I want to write some notes" or "make it quieter"';
+        input.style.borderColor = 'rgba(139,92,246,0.5)';
+    } else {
+        input.placeholder = 'Enter command... (Enter to run)';
+        input.style.borderColor = '';
+    }
+}
+
+// ═══════════════════════════════════════════════════════
+//  SPEECH RECOGNITION (Voice Input)
+// ═══════════════════════════════════════════════════════
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRec) {
+    recognition = new SpeechRec();
+    recognition.lang = 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    recognition.onstart = () => {
+        isListening = true;
+        setVoiceUI(true);
+        setVoiceStatus('🎙️ Listening...');
+    };
+
+    recognition.onresult = (e) => {
+        let interim = '', final = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+            const t = e.results[i][0].transcript;
+            e.results[i].isFinal ? (final += t) : (interim += t);
+        }
+        document.getElementById('commandInput').value = final || interim;
+        setVoiceStatus(final ? `✅ Heard: "${final}"` : `👂 "${interim}"`);
+    };
+
+    recognition.onend = () => {
+        isListening = false;
+        setVoiceUI(false);
+        const val = document.getElementById('commandInput').value.trim();
+        if (val) {
+            setVoiceStatus('⚡ Running...');
+            setTimeout(() => runTextCommand(), 400);
+        } else {
+            setVoiceStatus('Nothing detected. Try again.');
+        }
+    };
+
+    recognition.onerror = (e) => {
+        isListening = false;
+        setVoiceUI(false);
+        setVoiceStatus(`❌ Error: ${e.error}`);
+    };
+} else {
+    const btn = document.getElementById('voiceBtn');
+    btn.title = 'Voice not supported — use Chrome';
+    btn.style.opacity = '0.35';
+    btn.style.cursor = 'not-allowed';
+}
+
+document.getElementById('voiceBtn').addEventListener('click', () => {
+    if (!recognition) return;
+    if (isListening) recognition.stop();
+    else { document.getElementById('commandInput').value = ''; recognition.start(); }
+});
+
+function setVoiceUI(active) {
+    const btn = document.getElementById('voiceBtn');
+    document.getElementById('micIcon').style.display  = active ? 'none' : '';
+    document.getElementById('waveAnim').style.display = active ? 'flex' : 'none';
+    btn.classList.toggle('listening', active);
+}
+
+function setVoiceStatus(msg) {
+    const el = document.getElementById('voiceStatus');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════════════
+//  SPEECH OUTPUT
+// ═══════════════════════════════════════════════════════
+function speak(text) {
+    if (!synth) return;
+    synth.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.rate = 1.05;
+    synth.speak(utt);
+}
+
+// ═══════════════════════════════════════════════════════
+//  PATTERN-BASED PARSER (Normal mode)
+// ═══════════════════════════════════════════════════════
+const commandMap = [
+    { pattern: /lock\s*(screen|computer|pc)?/i,                     cmd: 'lock' },
+    { pattern: /open\s+notepad/i,                                    cmd: 'notepad' },
+    { pattern: /open\s+(chrome|browser)/i,                           cmd: 'browser' },
+    { pattern: /open\s+calculator/i,                                 cmd: 'calculator' },
+    { pattern: /open\s+(file\s+)?explorer/i,                         cmd: 'explorer' },
+    { pattern: /open\s+flipkart/i,                                   cmd: 'open flipkart' },
+    { pattern: /volume\s*up/i,                                       cmd: 'volume_up' },
+    { pattern: /volume\s*down/i,                                     cmd: 'volume_down' },
+    { pattern: /(mute|unmute)/i,                                     cmd: 'mute' },
+    { pattern: /screenshot|take\s+(a\s+)?screenshot/i,               cmd: 'screenshot' },
+    { pattern: /zoom\s*in/i,                                         cmd: 'zoom in' },
+    { pattern: /zoom\s*out/i,                                        cmd: 'zoom out' },
+    { pattern: /close\s+(app|window|this)/i,                         cmd: 'close app' },
+    { pattern: /flipkart\s+search\s+(.+)/i,                          fn: m => `flipkart search ${m[1]}` },
+    { pattern: /search\s+(.+)\s+on\s+flipkart/i,                     fn: m => `flipkart search ${m[1]}` },
+    { pattern: /(?:google|chrome)\s+(?:search\s+)?(?:for\s+)?(.+)/i, fn: m => `chrome search ${m[1]}` },
+    { pattern: /search\s+(?:for\s+)?(.+)/i,                          fn: m => `search ${m[1]}` },
+];
+
+function parseCommand(input) {
+    const trimmed = input.trim();
+    for (const rule of commandMap) {
+        const match = trimmed.match(rule.pattern);
+        if (match) return rule.fn ? rule.fn(match) : rule.cmd;
+    }
+    return trimmed.toLowerCase();
+}
+
+// ═══════════════════════════════════════════════════════
+//  AI MODE — ask Groq to interpret the command
+// ═══════════════════════════════════════════════════════
+const VALID_COMMANDS = [
+    'lock','notepad','calculator','browser','explorer','open flipkart',
+    'volume_up','volume_down','mute','screenshot','zoom in','zoom out','close app'
+];
+
+async function askGroqForCommand(userInput) {
+    const systemPrompt = `You are an automation assistant. The user will describe what they want to do on their Windows PC in plain English.
+Your job is to return ONLY one of these exact command strings and nothing else:
+lock, notepad, calculator, browser, explorer, open flipkart, volume_up, volume_down, mute, screenshot, zoom in, zoom out, close app,
+flipkart search <query>, chrome search <query>, search <query>
+
+Rules:
+- Return ONLY the command string. No explanation, no punctuation, no extra words.
+- If the user wants to search something on Google/Chrome, return: chrome search <their query>
+- If the user wants to search on Flipkart, return: flipkart search <their query>
+- If unsure, pick the closest match from the list.
+- Never return anything other than one of the commands above.`;
+
+    const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: `${systemPrompt}\n\nUser says: "${userInput}"\n\nRespond with only the command:` })
+    });
+
+    if (!res.ok) throw new Error('Chat API failed');
+    const data = await res.json();
+    const raw = (data.reply || '').trim().toLowerCase().replace(/[".]/g, '');
+    return raw;
+}
+
+// ═══════════════════════════════════════════════════════
+//  RUN TEXT COMMAND (routes to Normal or AI)
+// ═══════════════════════════════════════════════════════
+async function runTextCommand() {
+    const raw = document.getElementById('commandInput').value.trim();
+    if (!raw) return;
+    document.getElementById('commandInput').value = '';
+
+    if (inputMode === 'ai') {
+        await runAICommand(raw);
+    } else {
+        const cmd = parseCommand(raw);
+        await executeCommand(cmd, raw);
+    }
+}
+
+async function runAICommand(userInput) {
+    const execBtn = document.getElementById('execBtn');
+    const aiStatus = document.getElementById('aiStatus');
+    execBtn.disabled = true;
+
+    aiStatus.innerHTML = '<span class="ai-thinking"></span> Groq is thinking...';
+    aiStatus.classList.remove('hidden');
+    addLog('ai', `🤖 AI interpreting: "${userInput}"`);
+
+    try {
+        const cmd = await askGroqForCommand(userInput);
+        aiStatus.textContent = `✨ Nexa decided: "${cmd}"`;
+        addLog('ai', `✨ Resolved to: ${cmd}`);
+        setTimeout(() => aiStatus.classList.add('hidden'), 3000);
+        await executeCommand(cmd, userInput);
+    } catch(e) {
+        aiStatus.textContent = '❌ AI failed — falling back to pattern match';
+        setTimeout(() => aiStatus.classList.add('hidden'), 3000);
+        const cmd = parseCommand(userInput);
+        await executeCommand(cmd, userInput);
+    } finally {
+        execBtn.disabled = false;
+    }
+}
+
+// ═══════════════════════════════════════════════════════
+//  EXECUTE COMMAND
+// ═══════════════════════════════════════════════════════
+async function executeCommand(cmd, rawLabel) {
+    const label = rawLabel || cmd;
+    const execBtn = document.getElementById('execBtn');
+    execBtn.disabled = true;
+    addLog('cmd', `▶ ${label}`);
+
+    try {
+        const res = await fetch('/api/automation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: cmd })
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            const msg = data.message || `Done: ${cmd}`;
+            showBanner(msg, false);
+            addLog('ok', `✓ ${msg}`);
+            speak(msg);
+            if (data.image_url) {
+                addLog('info', `📸 <a href="${data.image_url}" target="_blank" style="color:#60a5fa;text-decoration:underline">View Screenshot</a>`);
+            }
+        } else {
+            const err = data.error || 'Command failed';
+            showBanner(err, true);
+            addLog('err', `✗ ${err}`);
+            speak(`Error: ${err}`);
+        }
+    } catch(e) {
+        showBanner('Connection error. Is the server running?', true);
+        addLog('err', `✗ Connection error`);
+        speak('Connection error');
+    } finally {
+        execBtn.disabled = false;
+    }
+}
+
+// ═══════════════════════════════════════════════════════
+//  SCHEDULED AUTOMATION
+// ═══════════════════════════════════════════════════════
+function getSchedules() {
+    try { return JSON.parse(localStorage.getItem('nexaSchedules') || '[]'); }
+    catch { return []; }
+}
+function saveSchedules(arr) {
+    localStorage.setItem('nexaSchedules', JSON.stringify(arr));
+}
+
+function addSchedule() {
+    const cmd   = document.getElementById('schedCmd').value;
+    const time  = document.getElementById('schedTime').value;
+    const label = document.getElementById('schedLabel').value.trim();
+
+    if (!time) { showBanner('Please pick a date & time for the schedule.', true); return; }
+    const dt = new Date(time);
+    if (dt <= new Date()) { showBanner('Please pick a future time.', true); return; }
+
+    const schedules = getSchedules();
+    schedules.push({
+        id: Date.now(),
+        cmd,
+        time: dt.toISOString(),
+        label: label || cmd,
+        fired: false
+    });
+    saveSchedules(schedules);
+
+    document.getElementById('schedTime').value  = '';
+    document.getElementById('schedLabel').value = '';
+
+    renderSchedules();
+    addLog('sched', `⏰ Scheduled "${label || cmd}" at ${dt.toLocaleString()}`);
+    showBanner(`✅ Scheduled: ${label || cmd}`, false);
+}
+
+function deleteSchedule(id) {
+    const schedules = getSchedules().filter(s => s.id !== id);
+    saveSchedules(schedules);
+    renderSchedules();
+}
+
+function renderSchedules() {
+    const schedules = getSchedules().filter(s => !s.fired);
+    const el = document.getElementById('schedList');
+    const countEl = document.getElementById('schedCount');
+    countEl.textContent = `${schedules.length} active`;
+
+    if (schedules.length === 0) {
+        el.innerHTML = '<p class="text-slate-600 text-sm text-center py-4">No schedules yet. Add one above.</p>';
+        return;
+    }
+
+    el.innerHTML = schedules.map(s => {
+        const dt = new Date(s.time);
+        const now = new Date();
+        const diffMs = dt - now;
+        const diffMin = Math.round(diffMs / 60000);
+        const timeLeft = diffMin > 60
+            ? `in ${Math.round(diffMin/60)}h ${diffMin%60}m`
+            : diffMin > 0 ? `in ${diffMin}m` : 'due soon';
+
+        return `
+        <div class="sched-item">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="text-lg">${cmdEmoji(s.cmd)}</span>
+                <div class="min-w-0">
+                    <p class="text-white text-sm font-medium truncate">${escapeHtml(s.label)}</p>
+                    <p class="text-slate-500 text-xs">${dt.toLocaleString()}</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+                <span class="badge">${timeLeft}</span>
+                <button onclick="deleteSchedule(${s.id})"
+                    class="text-slate-600 hover:text-red-400 transition text-lg leading-none">✕</button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function cmdEmoji(cmd) {
+    const map = {
+        screenshot:'📸', lock:'🔒', volume_up:'🔊', volume_down:'🔉', mute:'🔇',
+        notepad:'📝', calculator:'🧮', browser:'🌐', explorer:'📁',
+        'zoom in':'🔍', 'zoom out':'🔎', 'close app':'❌', 'open flipkart':'🛒'
+    };
+    return map[cmd] || '⚙️';
+}
+
+// Check schedules every 30 seconds
+function checkSchedules() {
+    const schedules = getSchedules();
+    const now = new Date();
+    let changed = false;
+
+    schedules.forEach(s => {
+        if (!s.fired && new Date(s.time) <= now) {
+            s.fired = true;
+            changed = true;
+            addLog('sched', `⏰ Firing scheduled: "${s.label}"`);
+            speak(`Running scheduled command: ${s.label}`);
+            executeCommand(s.cmd, `[Scheduled] ${s.label}`);
+        }
+    });
+
+    if (changed) {
+        saveSchedules(schedules.filter(s => !s.fired));
+        renderSchedules();
+    }
+}
+
+setInterval(checkSchedules, 30000);
+setInterval(renderSchedules, 60000); // refresh time-left labels every minute
+renderSchedules();
+
+// ═══════════════════════════════════════════════════════
+//  SEARCH HELPERS
+// ═══════════════════════════════════════════════════════
+function flipkartSearch() {
+    const q = document.getElementById('flipkartQuery').value.trim();
+    if (!q) { document.getElementById('flipkartQuery').focus(); return; }
+    document.getElementById('flipkartQuery').value = '';
+    executeCommand(`flipkart search ${q}`, `Flipkart: "${q}"`);
+}
+
+function googleSearch() {
+    const q = document.getElementById('googleQuery').value.trim();
+    if (!q) { document.getElementById('googleQuery').focus(); return; }
+    document.getElementById('googleQuery').value = '';
+    executeCommand(`chrome search ${q}`, `Google: "${q}"`);
+}
+
+// ═══════════════════════════════════════════════════════
+//  RESULT BANNER
+// ═══════════════════════════════════════════════════════
+function showBanner(msg, isError) {
+    const el = document.getElementById('resultBanner');
+    el.className = isError
+        ? 'mt-4 px-4 py-3 rounded-xl text-sm font-medium bg-red-500/20 border border-red-500/40 text-red-300'
+        : 'mt-4 px-4 py-3 rounded-xl text-sm font-medium bg-blue-500/20 border border-blue-500/40 text-blue-300';
+    el.textContent = isError ? `❌ ${msg}` : `✅ ${msg}`;
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 4000);
+}
+
+// ═══════════════════════════════════════════════════════
+//  LOG
+// ═══════════════════════════════════════════════════════
+function addLog(type, html) {
+    const box = document.getElementById('logBox');
+    const t   = new Date().toLocaleTimeString('en-US', { hour12: false });
+    const div = document.createElement('div');
+    div.className = `log-${type}`;
+    div.innerHTML = `<span style="color:#334155;margin-right:8px">${t}</span>${html}`;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+}
+
+function clearLog() {
+    document.getElementById('logBox').innerHTML = '<div class="log-info">// Log cleared.</div>';
+}
+
+// ═══════════════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════════════
+function escapeHtml(text) {
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+}
+
+document.getElementById('commandInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runTextCommand(); }
+});
+
+if (synth) synth.onvoiceschanged = () => synth.getVoices();
+</script>
+</body>
+</html>

@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexa AI - Tasks</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+
+        .toast { animation: slideIn 0.35s cubic-bezier(.21,1.02,.73,1) both, fadeOut 0.4s ease 4.6s forwards; }
+        @keyframes slideIn { from{transform:translateX(110%);opacity:0} to{transform:translateX(0);opacity:1} }
+        @keyframes fadeOut { to{opacity:0;pointer-events:none} }
+
+        .task-card { transition: border-color 0.2s, opacity 0.2s, transform 0.15s; }
+        .task-card.done { opacity: 0.5; }
+        .task-card.done .task-text { text-decoration: line-through; color: #64748b; }
+        .task-card.dragging { opacity: 0.35; transform: scale(0.97); }
+        .task-card.drag-over { border-color: #3b82f6 !important; background: rgba(59,130,246,0.07) !important; }
+
+        .drag-handle { cursor: grab; color: #334155; transition: color 0.2s; flex-shrink:0; }
+        .drag-handle:hover { color: #64748b; }
+        .drag-handle:active { cursor: grabbing; }
+
+        .checkbox-custom {
+            width:22px;height:22px;border:2px solid #475569;border-radius:6px;cursor:pointer;
+            display:flex;align-items:center;justify-content:center;
+            transition:background 0.15s,border-color 0.15s;flex-shrink:0;
+        }
+        .checkbox-custom.checked { background:#22c55e;border-color:#22c55e; }
+
+        .priority-high   { background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.4);  color:#f87171; }
+        .priority-medium { background:rgba(234,179,8,0.15); border:1px solid rgba(234,179,8,0.4);  color:#fbbf24; }
+        .priority-low    { background:rgba(34,197,94,0.15); border:1px solid rgba(34,197,94,0.4);  color:#4ade80; }
+
+        .task-card[data-priority="high"]   { border-left:3px solid #ef4444 !important; }
+        .task-card[data-priority="medium"] { border-left:3px solid #eab308 !important; }
+        .task-card[data-priority="low"]    { border-left:3px solid #22c55e !important; }
+
+        .progress-bar-bg { background:rgba(71,85,105,0.3);border-radius:999px;height:5px;overflow:hidden; }
+        .progress-bar-fill { height:100%;border-radius:999px;background:linear-gradient(90deg,#3b82f6,#06b6d4);transition:width 0.3s; }
+
+        .sub-checkbox {
+            width:16px;height:16px;border:2px solid #475569;border-radius:4px;cursor:pointer;
+            display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.15s;
+        }
+        .sub-checkbox.checked { background:#3b82f6;border-color:#3b82f6; }
+        .filter-btn { transition: all 0.2s; }
+
+        #confettiCanvas { position:fixed;inset:0;pointer-events:none;z-index:9999; }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900">
+
+<canvas id="confettiCanvas"></canvas>
+<div id="toastContainer" class="fixed top-6 right-6 z-[999] flex flex-col gap-3 w-80 pointer-events-none"></div>
+<div id="notifBanner" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-yellow-500/10 border border-yellow-500/40 backdrop-blur-sm rounded-2xl px-6 py-3 flex items-center gap-4">
+    <span class="text-yellow-300 text-sm">🔔 Enable notifications for task reminders</span>
+    <button onclick="requestNotifPermission()" class="bg-yellow-400 hover:bg-yellow-300 text-black text-sm font-semibold px-4 py-1.5 rounded-lg transition">Enable</button>
+    <button onclick="document.getElementById('notifBanner').classList.add('hidden')" class="text-slate-400 hover:text-white text-lg leading-none">✕</button>
+</div>
+
+<nav class="fixed top-0 left-0 right-0 z-50 bg-slate-900/50 backdrop-blur-sm border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+        <a href="/" class="flex items-center space-x-3">
+            <div class="w-10 h-10 bg-gradient-to-r from-blue-500 to-cyan-500 rounded-lg flex items-center justify-center"><span class="text-white font-bold text-xl">🤖</span></div>
+            <span class="text-white font-bold text-xl">NEXA AI</span>
+        </a>
+        <div class="flex items-center space-x-6">
+            <a href="/" class="text-slate-400 hover:text-white transition">Home</a>
+            <a href="/tasks" class="text-white font-medium">Tasks</a>
+            <a href="/weather" class="text-slate-400 hover:text-white transition">Weather</a>
+            <a href="/chat" class="text-slate-400 hover:text-white transition">Chat</a>
+            <a href="/image" class="text-slate-400 hover:text-white transition">Image</a>
+            <a href="/automation" class="text-slate-400 hover:text-white transition">Automation</a>
+        </div>
+    </div>
+</nav>
+
+<div class="pt-32 pb-20 px-6">
+    <div class="max-w-4xl mx-auto">
+
+        <div class="text-center mb-12">
+            <div class="inline-block p-4 bg-blue-500/20 rounded-2xl mb-4"><span class="text-5xl">📝</span></div>
+            <h1 class="text-4xl font-bold text-white mb-3">Task Manager</h1>
+            <p class="text-slate-400 text-lg">Drag to reorder · Priority levels · Subtasks & progress</p>
+            <div class="flex justify-center flex-wrap gap-4 mt-6">
+                <div class="bg-slate-800/60 rounded-xl px-5 py-2 border border-slate-700/50"><span id="statTotal" class="text-white font-bold text-xl">0</span><span class="text-slate-400 text-sm ml-1">Total</span></div>
+                <div class="bg-green-500/10 rounded-xl px-5 py-2 border border-green-500/30"><span id="statDone" class="text-green-400 font-bold text-xl">0</span><span class="text-slate-400 text-sm ml-1">Done</span></div>
+                <div class="bg-blue-500/10 rounded-xl px-5 py-2 border border-blue-500/30"><span id="statPending" class="text-blue-400 font-bold text-xl">0</span><span class="text-slate-400 text-sm ml-1">Pending</span></div>
+                <div class="bg-red-500/10 rounded-xl px-5 py-2 border border-red-500/30"><span id="statHigh" class="text-red-400 font-bold text-xl">0</span><span class="text-slate-400 text-sm ml-1">🔴 High</span></div>
+                <div class="bg-yellow-500/10 rounded-xl px-5 py-2 border border-yellow-500/30"><span id="statReminders" class="text-yellow-400 font-bold text-xl">0</span><span class="text-slate-400 text-sm ml-1">Reminders</span></div>
+            </div>
+        </div>
+
+        <!-- Add Task Form -->
+        <div class="bg-slate-800/50 backdrop-blur-sm rounded-2xl p-6 border border-slate-700/50 mb-6">
+            <div class="flex flex-col gap-4">
+                <div class="flex gap-3">
+                    <input type="text" id="taskInput" placeholder="Enter a new task..."
+                        class="flex-1 bg-slate-900/50 text-white placeholder-slate-400 px-6 py-4 rounded-xl outline-none border border-slate-700 focus:border-blue-500 transition"/>
+                    <button id="addTaskBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-xl font-medium transition-all hover:scale-105">Add Task</button>
+                </div>
+                <div class="flex flex-wrap gap-4 items-center">
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-400 text-sm">Priority:</span>
+                        <select id="prioritySelect" class="bg-slate-900/50 text-white px-3 py-2 rounded-xl border border-slate-700 focus:border-blue-500 outline-none text-sm transition">
+                            <option value="medium">🟡 Medium</option>
+                            <option value="high">🔴 High</option>
+                            <option value="low">🟢 Low</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-400 text-sm">🔔 Remind at:</span>
+                        <input type="datetime-local" id="reminderTimeInput"
+                            class="bg-slate-900/50 text-white px-4 py-2 rounded-xl border border-slate-700 focus:border-blue-500 outline-none text-sm transition"/>
+                    </div>
+                </div>
+                <div>
+                    <p class="text-slate-400 text-sm mb-2">📋 Subtasks <span class="text-slate-600 text-xs">(comma separated, optional)</span></p>
+                    <input type="text" id="subtasksInput" placeholder="e.g. Buy milk, Call doctor, Send email"
+                        class="w-full bg-slate-900/50 text-white placeholder-slate-500 px-4 py-2.5 rounded-xl border border-slate-700 focus:border-blue-500 outline-none text-sm transition"/>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="flex flex-wrap gap-2 mb-6">
+            <button onclick="setFilter('all')" id="filterAll" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-blue-600 text-white">All</button>
+            <button onclick="setFilter('pending')" id="filterPending" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-slate-800 text-slate-400 hover:text-white">Pending</button>
+            <button onclick="setFilter('done')" id="filterDone" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-slate-800 text-slate-400 hover:text-white">Completed</button>
+            <button onclick="setFilter('high')" id="filterHigh" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-slate-800 text-slate-400 hover:text-white">🔴 High</button>
+            <button onclick="setFilter('medium')" id="filterMedium" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-slate-800 text-slate-400 hover:text-white">🟡 Medium</button>
+            <button onclick="setFilter('low')" id="filterLow" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-slate-800 text-slate-400 hover:text-white">🟢 Low</button>
+            <button onclick="setFilter('reminders')" id="filterReminders" class="filter-btn px-5 py-2 rounded-xl text-sm font-medium bg-slate-800 text-slate-400 hover:text-white">🔔 Reminders</button>
+        </div>
+
+        <div id="tasksList" class="space-y-3"></div>
+        <div id="emptyState" class="hidden text-center py-16">
+            <div class="text-slate-700 text-7xl mb-4">📋</div>
+            <p class="text-slate-500 text-lg">No tasks found.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+let allTasks = [], currentFilter = 'all', dragSrcId = null;
+
+function getMeta()      { try{return JSON.parse(localStorage.getItem('nexaTaskMeta')||'{}')}catch{return{}} }
+function saveMeta(o)    { localStorage.setItem('nexaTaskMeta', JSON.stringify(o)) }
+function getOrder()     { try{return JSON.parse(localStorage.getItem('nexaTaskOrder')||'[]')}catch{return[]} }
+function saveOrder(a)   { localStorage.setItem('nexaTaskOrder', JSON.stringify(a)) }
+
+checkNotifPermission(); loadTasks();
+setInterval(pollDueReminders, 30000);
+setInterval(loadTasks, 60000);
+
+function checkNotifPermission() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'default') document.getElementById('notifBanner').classList.remove('hidden');
+}
+async function requestNotifPermission() {
+    const p = await Notification.requestPermission();
+    document.getElementById('notifBanner').classList.add('hidden');
+    if (p === 'granted') showToast('✅ Notifications enabled!', 'green');
+}
+async function pollDueReminders() {
+    try {
+        const due = await (await fetch('/api/tasks/due')).json();
+        due.forEach(t => {
+            showToast(`🔔 Reminder: "${t.task}"`, 'yellow', 8000);
+            if (Notification.permission==='granted') new Notification('⏰ Nexa Reminder', {body:t.task});
+            fetch(`/api/tasks/${t.id}/reminder`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({reminder_time:null})}).then(()=>loadTasks());
+        });
+    } catch(e){}
+}
+
+async function loadTasks() {
+    try { allTasks = await (await fetch('/api/tasks')).json(); updateStats(); renderTasks(); pollDueReminders(); } catch(e){}
+}
+
+function updateStats() {
+    const meta = getMeta();
+    const done = allTasks.filter(t=>t.completed).length;
+    const high = allTasks.filter(t=>!t.completed && (meta[t.id]?.priority||'medium')==='high').length;
+    const rem  = allTasks.filter(t=>t.reminder_time && !t.completed).length;
+    document.getElementById('statTotal').textContent   = allTasks.length;
+    document.getElementById('statDone').textContent    = done;
+    document.getElementById('statPending').textContent = allTasks.length - done;
+    document.getElementById('statHigh').textContent    = high;
+    document.getElementById('statReminders').textContent = rem;
+}
+
+function setFilter(f) {
+    currentFilter = f;
+    document.querySelectorAll('.filter-btn').forEach(b=>{b.classList.remove('bg-blue-600','text-white');b.classList.add('bg-slate-800','text-slate-400');});
+    const btn = document.getElementById('filter'+f.charAt(0).toUpperCase()+f.slice(1));
+    if(btn){btn.classList.add('bg-blue-600','text-white');btn.classList.remove('bg-slate-800','text-slate-400');}
+    renderTasks();
+}
+
+function sortByOrder(tasks) {
+    const order = getOrder();
+    if (!order.length) return tasks;
+    const map = {}; tasks.forEach(t=>map[t.id]=t);
+    return [...order.filter(id=>map[id]).map(id=>map[id]), ...tasks.filter(t=>!order.includes(t.id))];
+}
+
+function renderTasks() {
+    const meta = getMeta();
+    let list = sortByOrder(allTasks);
+    if (currentFilter==='pending')   list = list.filter(t=>!t.completed);
+    if (currentFilter==='done')      list = list.filter(t=>t.completed);
+    if (currentFilter==='reminders') list = list.filter(t=>t.reminder_time&&!t.completed);
+    if (['high','medium','low'].includes(currentFilter))
+        list = list.filter(t=>(meta[t.id]?.priority||'medium')===currentFilter);
+
+    const listEl = document.getElementById('tasksList');
+    const emptyEl = document.getElementById('emptyState');
+    if (!list.length) { listEl.innerHTML=''; emptyEl.classList.remove('hidden'); return; }
+    emptyEl.classList.add('hidden');
+    listEl.innerHTML = list.map(t=>createTaskHTML(t, meta[t.id]||{})).join('');
+    initDragDrop();
+}
+
+function createTaskHTML(task, meta) {
+    const priority = meta.priority||'medium';
+    const subtasks = meta.subtasks||[];
+    const doneClass  = task.completed?'done':'';
+    const checkClass = task.completed?'checked':'';
+    const checkIcon  = task.completed?'<svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>':'';
+    const priLabel = {high:'🔴 High',medium:'🟡 Medium',low:'🟢 Low'}[priority];
+    const priClass = `priority-${priority}`;
+
+    const totalSub = subtasks.length, doneSub = subtasks.filter(s=>s.done).length;
+    const pct = totalSub ? Math.round(doneSub/totalSub*100) : 0;
+
+    const subtasksHTML = totalSub ? `
+        <div class="mt-3">
+            <div class="flex justify-between mb-1"><span class="text-xs text-slate-500">Subtasks ${doneSub}/${totalSub}</span><span class="text-xs text-slate-500">${pct}%</span></div>
+            <div class="progress-bar-bg mb-2"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
+            <div class="space-y-1.5">
+                ${subtasks.map((s,i)=>`
+                <div class="flex items-center gap-2">
+                    <div class="sub-checkbox ${s.done?'checked':''}" onclick="toggleSubtask(${task.id},${i})">
+                        ${s.done?'<svg class="w-2.5 h-2.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>':''}
+                    </div>
+                    <span class="text-sm ${s.done?'line-through text-slate-600':'text-slate-300'}">${escapeHtml(s.text)}</span>
+                </div>`).join('')}
+            </div>
+        </div>` : '';
+
+    const reminderSection = task.reminder_time
+        ? `<span class="inline-flex items-center gap-1.5 text-xs bg-blue-500/15 border border-blue-500/30 text-blue-300 px-3 py-1 rounded-full">🔔 ${formatDate(task.reminder_time)}<button onclick="clearReminder(${task.id})" class="ml-1 hover:text-red-400 font-bold">✕</button></span>`
+        : (!task.completed?`<button onclick="showReminderPicker(${task.id})" class="text-xs bg-slate-700/60 hover:bg-blue-500/20 hover:text-blue-300 text-slate-400 px-3 py-1 rounded-full transition border border-slate-600/50">+ Set Reminder</button>
+            <div id="reminderPicker-${task.id}" class="hidden flex items-center gap-2 mt-1">
+                <input type="datetime-local" id="reminderInput-${task.id}" class="bg-slate-900 text-white px-3 py-1 rounded-lg border border-slate-600 focus:border-blue-500 outline-none text-xs"/>
+                <button onclick="saveReminder(${task.id})" class="bg-blue-600 text-white px-3 py-1 rounded-lg text-xs">Save</button>
+                <button onclick="hideReminderPicker(${task.id})" class="text-slate-500 text-xs">Cancel</button>
+            </div>`:'');
+
+    return `
+    <div class="task-card ${doneClass} bg-slate-800/50 backdrop-blur-sm rounded-xl p-5 border border-slate-700/50 group hover:border-slate-600"
+         data-id="${task.id}" data-priority="${priority}" draggable="true">
+        <div class="flex items-start gap-3">
+            <div class="drag-handle mt-1 opacity-0 group-hover:opacity-100 transition-opacity" title="Drag to reorder">
+                <svg width="14" height="20" viewBox="0 0 14 20" fill="currentColor">
+                    <circle cx="4" cy="4" r="1.5"/><circle cx="10" cy="4" r="1.5"/>
+                    <circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/>
+                    <circle cx="4" cy="16" r="1.5"/><circle cx="10" cy="16" r="1.5"/>
+                </svg>
+            </div>
+            <div class="checkbox-custom ${checkClass} mt-0.5" onclick="toggleComplete(${task.id},${task.completed})">
+                ${checkIcon}
+            </div>
+            <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap mb-1">
+                    <p class="task-text text-white text-base leading-snug">${escapeHtml(task.task)}</p>
+                    <span class="${priClass} text-xs px-2 py-0.5 rounded-full font-medium">${priLabel}</span>
+                    ${!task.completed?`<select onchange="setPriority(${task.id},this.value)" class="bg-transparent text-xs border-none outline-none cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity text-slate-400">
+                        <option value="high" ${priority==='high'?'selected':''}>🔴 High</option>
+                        <option value="medium" ${priority==='medium'?'selected':''}>🟡 Medium</option>
+                        <option value="low" ${priority==='low'?'selected':''}>🟢 Low</option>
+                    </select>`:''}
+                </div>
+                <p class="text-slate-500 text-xs">Created: ${formatDate(task.created_at)}</p>
+                ${subtasksHTML}
+                <div class="flex flex-wrap gap-2 mt-2">${reminderSection}</div>
+            </div>
+            <button onclick="deleteTask(${task.id})" class="text-red-400 hover:text-red-300 opacity-0 group-hover:opacity-100 transition-all ml-2 mt-0.5 flex-shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+        </div>
+    </div>`;
+}
+
+// ── DRAG & DROP ──
+function initDragDrop() {
+    document.querySelectorAll('.task-card[draggable]').forEach(card => {
+        card.addEventListener('dragstart', e=>{dragSrcId=card.dataset.id;card.classList.add('dragging');e.dataTransfer.effectAllowed='move';});
+        card.addEventListener('dragend',   ()=>{card.classList.remove('dragging');document.querySelectorAll('.task-card').forEach(c=>c.classList.remove('drag-over'));});
+        card.addEventListener('dragover',  e=>{e.preventDefault();e.dataTransfer.dropEffect='move';document.querySelectorAll('.task-card').forEach(c=>c.classList.remove('drag-over'));card.classList.add('drag-over');});
+        card.addEventListener('drop', e=>{
+            e.preventDefault();
+            if (dragSrcId===card.dataset.id) return;
+            const ids=[...document.querySelectorAll('.task-card')].map(c=>parseInt(c.dataset.id));
+            const fi=ids.indexOf(parseInt(dragSrcId)), ti=ids.indexOf(parseInt(card.dataset.id));
+            ids.splice(fi,1); ids.splice(ti,0,parseInt(dragSrcId));
+            saveOrder(ids); renderTasks();
+            showToast('↕️ Task reordered','blue');
+        });
+    });
+}
+
+// ── PRIORITY ──
+function setPriority(taskId, priority) {
+    const meta=getMeta(); if(!meta[taskId])meta[taskId]={};
+    meta[taskId].priority=priority; saveMeta(meta);
+    renderTasks(); updateStats();
+    showToast(`Priority → ${priority}`,'blue');
+}
+
+// ── SUBTASKS ──
+function toggleSubtask(taskId, index) {
+    const meta=getMeta();
+    if(!meta[taskId]?.subtasks)return;
+    meta[taskId].subtasks[index].done=!meta[taskId].subtasks[index].done;
+    saveMeta(meta); renderTasks();
+}
+
+// ── REMINDER ──
+function showReminderPicker(id){document.getElementById(`reminderPicker-${id}`).classList.remove('hidden');}
+function hideReminderPicker(id){document.getElementById(`reminderPicker-${id}`).classList.add('hidden');}
+async function saveReminder(taskId) {
+    const val=document.getElementById(`reminderInput-${taskId}`).value;
+    if(!val){showToast('Pick a time.','red');return;}
+    const dt=new Date(val);
+    if(dt<=new Date()){showToast('Pick a future time.','red');return;}
+    const res=await fetch(`/api/tasks/${taskId}/reminder`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({reminder_time:dt.toISOString().slice(0,19)})});
+    if(res.ok){showToast('🔔 Reminder set!','green');loadTasks();}
+}
+async function clearReminder(taskId) {
+    await fetch(`/api/tasks/${taskId}/reminder`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({reminder_time:null})});
+    showToast('Reminder removed.','blue'); loadTasks();
+}
+
+// ── COMPLETE ──
+async function toggleComplete(taskId, currentlyCompleted) {
+    const newState=!currentlyCompleted;
+    const res=await fetch(`/api/tasks/${taskId}/complete`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({completed:newState})});
+    if(res.ok){if(newState)launchConfetti();showToast(newState?'✅ Task complete!':'↩️ Task reopened.',newState?'green':'blue');loadTasks();}
+}
+
+// ── ADD TASK ──
+async function addTask() {
+    const task=document.getElementById('taskInput').value.trim(); if(!task)return;
+    const priority=document.getElementById('prioritySelect').value;
+    const reminderVal=document.getElementById('reminderTimeInput').value;
+    const subtaskRaw=document.getElementById('subtasksInput').value.trim();
+    let reminder_time=null;
+    if(reminderVal){const dt=new Date(reminderVal);if(dt>new Date())reminder_time=dt.toISOString().slice(0,19);else showToast('Reminder in the past — skipped.','yellow');}
+    try {
+        const res=await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task,reminder_time})});
+        if(res.ok){
+            const data=await res.json(); const newId=data.id;
+            if(newId){const meta=getMeta();meta[newId]={priority,subtasks:subtaskRaw?subtaskRaw.split(',').map(s=>({text:s.trim(),done:false})).filter(s=>s.text):[]};saveMeta(meta);}
+            document.getElementById('taskInput').value='';
+            document.getElementById('reminderTimeInput').value='';
+            document.getElementById('subtasksInput').value='';
+            showToast('✅ Task added!','green'); loadTasks();
+        }
+    } catch(e){showToast('Error adding task.','red');}
+}
+
+// ── DELETE ──
+async function deleteTask(id) {
+    if(!confirm('Delete this task?'))return;
+    const res=await fetch(`/api/tasks/${id}`,{method:'DELETE'});
+    if(res.ok){const meta=getMeta();delete meta[id];saveMeta(meta);const o=getOrder().filter(oid=>oid!==id);saveOrder(o);showToast('Task deleted.','blue');loadTasks();}
+}
+
+// ── CONFETTI ──
+function launchConfetti() {
+    const canvas=document.getElementById('confettiCanvas'),ctx=canvas.getContext('2d');
+    canvas.width=window.innerWidth; canvas.height=window.innerHeight;
+    const pieces=Array.from({length:90},()=>({x:Math.random()*canvas.width,y:Math.random()*canvas.height-canvas.height,w:Math.random()*10+5,h:Math.random()*6+3,color:['#3b82f6','#22c55e','#f59e0b','#ef4444','#8b5cf6','#06b6d4'][Math.floor(Math.random()*6)],speed:Math.random()*3+2,angle:Math.random()*360,spin:Math.random()*5-2.5}));
+    let frame=0;
+    (function draw(){ctx.clearRect(0,0,canvas.width,canvas.height);pieces.forEach(p=>{p.y+=p.speed;p.angle+=p.spin;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.angle*Math.PI/180);ctx.fillStyle=p.color;ctx.fillRect(-p.w/2,-p.h/2,p.w,p.h);ctx.restore();});frame++;if(frame<100)requestAnimationFrame(draw);else ctx.clearRect(0,0,canvas.width,canvas.height);})();
+}
+
+// ── TOAST ──
+function showToast(msg,color='blue',duration=5000){
+    const p={blue:'bg-blue-600 text-white',green:'bg-emerald-600 text-white',red:'bg-red-600 text-white',yellow:'bg-yellow-400 text-black'};
+    const el=document.createElement('div');
+    el.className=`toast pointer-events-auto ${p[color]||p.blue} px-5 py-3 rounded-xl shadow-2xl text-sm font-medium`;
+    el.textContent=msg; document.getElementById('toastContainer').appendChild(el);
+    setTimeout(()=>el.remove(),duration+500);
+}
+
+function formatDate(s){if(!s)return'';return new Date(s).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'});}
+function escapeHtml(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+
+document.getElementById('addTaskBtn').addEventListener('click',addTask);
+document.getElementById('taskInput').addEventListener('keypress',e=>{if(e.key==='Enter')addTask();});
+</script>
+</body>
+</html>
